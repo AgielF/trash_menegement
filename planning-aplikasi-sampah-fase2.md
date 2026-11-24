@@ -1,8 +1,8 @@
 # Planning Aplikasi Pemungutan Sampah — Fase 2 (Admin dan Operasional)
 
-> **Status: DRAFT v1** — melanjutkan `planning-aplikasi-sampah.md` (v7) dan `erd-final.md` (v1.0). Dokumen ini hanya memuat **fitur baru**; fitur F1–F16 tidak diulang.
-> Belum ada kode yang dibuat untuk fitur ini.
-> ⚠️ = belum pasti / perlu dikonfirmasi. 💡 = usulan atau tafsiran saya, bukan keputusan.
+> **Status: Iterasi 1 SELESAI (Fase 2 Aktif)** — melanjutkan `planning-aplikasi-sampah.md` (v7) dan `erd-final.md` (v2.0).
+> Skema database dan modul backend untuk Iterasi 1 Fase 2 (Expenses, ExpenseCategories, ExpenseItems, ExpenseReceipts, CashHandovers, Payment method/verification, serta penagihan tarif per karung) telah aktif di PostgreSQL & Prisma.
+> ⚠️ = belum pasti / perlu dikonfirmasi untuk iterasi berikutnya (Wilayah/Rute, Penundaan, WA). 💡 = usulan atau tafsiran saya, bukan keputusan.
 
 ## 0. Ringkasan Keputusan
 
@@ -933,9 +933,11 @@ classDiagram
 
 ## 7. Pertanyaan Terbuka
 
-**Memengaruhi struktur data (jawab dulu):**
-1. **Tarif: Rp5.000 per rumah atau per karung?** *(belum dijawab)* Jika per karung, tagihan dihitung dari jumlah karung saat pengambilan (bukan ditetapkan saat jadwal dibuat), dan `default_fee` berubah makna. Ini memengaruhi tagihan, kasbon, Beranda, dan backend yang sudah berjalan.
-2. **Setoran:** admin yang mencatat saat menerima uang (asumsi), atau petugas mengajukan lalu admin mengonfirmasi? Bila setoran melebihi saldo tunai: diblokir atau hanya peringatan?
+**Status Keputusan Struktur Data (Iterasi 1):**
+1. **Tarif: Rp5.000 per rumah atau per karung?** ✅ **Selesai Diimplementasikan:** Menggunakan sistem tarif per karung (*pay-per-sack*). Tagihan dihitung dinamis saat pengambilan berdasarkan `sacks_count` × tarif per karung (`calculated_amount`). Field `default_fee` pada `HOUSES` didepresiasi.
+2. **Setoran Tunai:** ✅ **Selesai Diimplementasikan:** Admin mencatat penerimaan setoran uang tunai dari petugas via tabel `CASH_HANDOVERS` (`collector_id`, `received_by`, `amount`, `handed_over_at`, `note`) dengan audit trail pembatalan (`voided_at`, `voided_by`, `void_reason`).
+
+**Pertanyaan Terbuka untuk Iterasi Selanjutnya (Wilayah, Penundaan, WhatsApp):**
 3. **RT yang dipegang lebih dari satu petugas** saat migrasi: bagaimana dipilih?
 4. **Pemegang wilayah berhalangan** (sakit, cuti): admin cukup mengganti pemegang sementara?
 

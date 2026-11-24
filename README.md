@@ -83,7 +83,7 @@ Sistem Bersihku menerapkan perpaduan pola arsitektur **Local-First** pada sisi a
 1. **Client Layer (Feature-First Architecture):**  
    Struktur kode frontend diorganisir berdasarkan domain fitur (`features/pickups`, `features/payment`, `features/admin`, `features/auth`). Komponen membaca dan menulis status terlebih dahulu ke IndexedDB lokal melalui Dexie.js, sehingga UI bersifat instan (*zero-latency*).
 2. **Server Layer (Modular Monolith):**  
-   Backend terisolasi ke dalam modul domain mandiri (`AuthModule`, `HousesModule`, `PickupsModule`, `PaymentsModule`, `AdminModule`, `SyncModule`) yang berkomunikasi melalui *service interface* terstandarisasi.
+   Backend terisolasi ke dalam modul domain mandiri (`AuthModule`, `HousesModule`, `PickupsModule`, `PaymentsModule`, `AdminModule`, `SyncModule`, `ImportModule`, `ExpensesModule`, `CashHandoversModule`, `ReportsModule`) yang berkomunikasi melalui *service interface* terstandarisasi.
 3. **Data Integrity & Conflict Resolution:**  
    Pencatatan pembayaran bersifat *append-only* dengan penandaan audit. Transaksi offline dilengkapi *idempotency key* berbasis UUIDv4 untuk mencegah duplikasi data saat proses sinkronisasi ganda.
 

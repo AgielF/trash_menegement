@@ -1,121 +1,138 @@
-# ERD Final v1.0 — Aplikasi Pemungutan Sampah (Kontz / Bersihku)
+# ERD Final v2.0 (Fase 2 Iterasi 1) — Aplikasi Pemungutan Sampah (Bersihku)
 
-> Sumber keputusan: `planning-aplikasi-sampah.md` (v7).
-> **Netral tech stack.** Tipe data bersifat generik (uuid, string, int, date, datetime, bool); pemetaan ke DBMS ditentukan setelah stack dipilih.
-> 💡 = usulan saya yang perlu disetujui. ⚠️ = belum diputuskan.
+> **Status:** Sinkron dengan PostgreSQL Aktif (Docker `bersihku_db`).  
+> **Cakupan:** Iterasi 1 Fase 2 — Model Penagihan Berbasis Tarif Per Karung (*Pay-per-Sack*), Manajemen Pengeluaran (*Expenses & Items/Receipts*), dan Setoran Tunai Petugas (*Cash Handovers*).  
+> **DBMS Target:** PostgreSQL 15 (diakses via Prisma ORM). Tipe ID menggunakan UUID (disimpan sebagai `text` / string).
 
-## 1. Diagram
+---
+
+## 1. Diagram ERD Makro
 
 ```mermaid
 erDiagram
     ROLES ||--o{ USER_ROLES : has
     USERS ||--o{ USER_ROLES : has
-    USERS ||--o{ USERS : "menyetujui"
-    USERS ||--o{ HOUSES : "memegang"
-    USERS ||--o{ COLLECTION_SESSIONS : "memulai"
-    USERS ||--o{ PICKUP_RECORDS : "petugas saat dicatat"
-    USERS ||--o{ PAYMENTS : "menerima"
-    USERS ||--o{ IMPORT_BATCHES : "mengunggah"
-    USERS ||--o{ HOUSE_FEE_HISTORY : "mengubah"
-    USERS ||--o{ SETTINGS : "mengatur"
-    IMPORT_BATCHES ||--o{ HOUSES : "menghasilkan"
-    HOUSES ||--o{ PICKUP_RECORDS : "jatuh tempo"
-    HOUSES ||--o{ HOUSE_FEE_HISTORY : "riwayat nominal"
-    PICKUP_RECORDS ||--o{ PICKUP_SKIPS : "riwayat skip"
-    PICKUP_RECORDS ||--o{ PAYMENTS : "dibayar lewat"
+    USERS ||--o{ USERS : "menyetujui (approved_by)"
+    USERS ||--o{ HOUSES : "memegang (collector_id)"
+    USERS ||--o{ COLLECTION_SESSIONS : "memulai (collector_id)"
+    USERS ||--o{ PICKUP_RECORDS : "petugas saat dicatat (collector_id)"
+    USERS ||--o{ PAYMENTS : "menerima pembayaran (received_by)"
+    USERS ||--o{ PAYMENTS : "memverifikasi (verified_by)"
+    USERS ||--o{ IMPORT_BATCHES : "mengunggah (uploaded_by)"
+    USERS ||--o{ HOUSE_FEE_HISTORY : "mengubah (changed_by)"
+    USERS ||--o{ SETTINGS : "mengatur (updated_by)"
+    USERS ||--o{ EXPENSES : "mencatat (recorded_by)"
+    USERS ||--o{ EXPENSES : "membatalkan (voided_by)"
+    USERS ||--o{ CASH_HANDOVERS : "menyetor (collector_id)"
+    USERS ||--o{ CASH_HANDOVERS : "menerima setoran (received_by)"
+    USERS ||--o{ CASH_HANDOVERS : "membatalkan (voided_by)"
+
+    IMPORT_BATCHES ||--o{ HOUSES : "menghasilkan (import_batch_id)"
+    HOUSES ||--o{ PICKUP_RECORDS : "jatuh tempo (house_id)"
+    HOUSES ||--o{ HOUSE_FEE_HISTORY : "riwayat nominal (house_id)"
+    PICKUP_RECORDS ||--o{ PICKUP_SKIPS : "riwayat skip (record_id)"
+    PICKUP_RECORDS ||--o{ PAYMENTS : "dibayar lewat (record_id)"
+
+    EXPENSE_CATEGORIES ||--o{ EXPENSES : "kategori (category_id)"
+    EXPENSES ||--o{ EXPENSE_ITEMS : "rincian barang (expense_id)"
+    EXPENSES ||--o{ EXPENSE_RECEIPTS : "foto nota (expense_id)"
 
     ROLES {
-        uuid id PK
+        string id PK
         string name UK "collector, admin"
     }
     USERS {
-        uuid id PK
+        string id PK
         string full_name
         string email UK
         string password_hash
         string status "pending, approved, rejected"
-        uuid approved_by FK "nullable, user admin"
-        datetime approved_at
+        string approved_by FK "nullable, user admin"
+        datetime approved_at "nullable"
         datetime created_at
         datetime updated_at
     }
     USER_ROLES {
-        uuid user_id PK, FK
-        uuid role_id PK, FK
+        string user_id PK, FK
+        string role_id PK, FK
     }
     HOUSES {
-        uuid id PK
+        string id PK
         string owner_name
         string rt
         string gang
         string address_note "opsional"
-        uuid collector_id FK "1 rumah = 1 petugas"
-        int default_fee "rupiah, default 5000"
-        date next_due_date "kursor jatuh tempo berikutnya"
+        string collector_id FK "1 rumah = 1 petugas"
+        int default_fee "deprecated: warisan impor lama"
+        date next_due_date "kursor jatuh tempo berikutnya, nullable"
         int interval_days "default 7"
-        uuid import_batch_id FK "nullable"
-        bool is_active
+        string import_batch_id FK "nullable"
+        bool is_active "default true"
         datetime created_at
         datetime updated_at
-        datetime deleted_at "nullable"
+        datetime deleted_at "nullable, soft delete"
     }
     COLLECTION_SESSIONS {
-        uuid id PK
-        uuid collector_id FK
-        date session_date
+        string id PK
+        string collector_id FK
+        date session_date "unik bersama collector_id"
         string status "not_started, in_progress, finished"
-        datetime started_at
-        datetime finished_at
+        datetime started_at "nullable"
+        datetime finished_at "nullable"
         datetime updated_at
     }
     PICKUP_RECORDS {
-        uuid id PK
-        uuid house_id FK
-        uuid collector_id FK "petugas saat dicatat"
+        string id PK
+        string house_id FK
+        string collector_id FK "petugas saat dicatat"
         date due_date "unik bersama house_id"
         string pickup_status "belum_diambil, sudah_diambil"
-        datetime picked_at "nullable"
-        int bags_count "nullable sampai diambil"
-        int fee_amount "rupiah, tagihan catatan ini"
+        datetime picked_at "nullable, terisi saat sudah diambil"
+        int sacks_count "nullable, jumlah karung sampah diambil"
+        int calculated_amount "rupiah, tagihan dihitung dari tarif x karung"
         string payment_status "turunan: belum_bayar, sebagian, lunas"
         datetime created_at
         datetime updated_at
     }
     PICKUP_SKIPS {
-        uuid id PK
-        uuid record_id FK
-        date skip_date
-        string reason "wajib"
+        string id PK
+        string record_id FK
+        date skip_date "unik bersama record_id"
+        string reason "wajib diisi"
         datetime created_at
         datetime updated_at
     }
     PAYMENTS {
-        uuid id PK
-        uuid record_id FK
-        uuid received_by FK
+        string id PK
+        string record_id FK
+        string received_by FK "petugas penerima uang"
         int amount "rupiah, lebih dari 0"
         datetime paid_at
         string note "opsional"
-        datetime voided_at "nullable, pembatalan"
+        datetime voided_at "nullable, waktu pembatalan"
         datetime updated_at
+        string method "tunai, qris, transfer"
+        string verification_status "terverifikasi, belum_terverifikasi, ditolak"
+        string verified_by FK "nullable, admin pemverifikasi"
+        datetime verified_at "nullable"
     }
     HOUSE_FEE_HISTORY {
-        uuid id PK
-        uuid house_id FK
+        string id PK
+        string house_id FK
         int old_fee
         int new_fee
-        uuid changed_by FK
+        string changed_by FK
         datetime changed_at
     }
     SETTINGS {
-        string key PK "mis. kasbon_limit_amount"
+        string key PK "mis. kasbon_limit_amount, sack_fee_amount"
         string value
-        uuid updated_by FK
+        string updated_by FK
         datetime updated_at
     }
     IMPORT_BATCHES {
-        uuid id PK
-        uuid uploaded_by FK
+        string id PK
+        string uploaded_by FK
         string import_type "houses, schedule"
         string file_name
         string file_type "xlsx, pdf, docx"
@@ -125,244 +142,333 @@ erDiagram
         int failed_rows
         datetime created_at
     }
+    EXPENSE_CATEGORIES {
+        string id PK
+        string name UK "nama kategori unik"
+        string kind "barang, operasional, lainnya"
+        bool is_active "default true"
+        datetime created_at
+        datetime updated_at
+    }
+    EXPENSES {
+        string id PK
+        string category_id FK
+        date expense_date "tanggal pengeluaran (WIB)"
+        int amount "rupiah, total pengeluaran"
+        string description "keterangan pengeluaran"
+        string vendor_name "opsional, nama toko/rekanan"
+        string recorded_by FK "admin pencatat"
+        datetime created_at
+        datetime voided_at "nullable, waktu pembatalan"
+        string voided_by FK "nullable, admin pembatal"
+        string void_reason "nullable, alasan pembatalan"
+    }
+    EXPENSE_ITEMS {
+        string id PK
+        string expense_id FK
+        string item_name "nama barang belanjaan"
+        int quantity "jumlah barang"
+        string unit "satuan (pcs, pack, liter, dll)"
+        int unit_price "harga satuan"
+        int line_total "total harga baris (qty x unit_price)"
+    }
+    EXPENSE_RECEIPTS {
+        string id PK
+        string expense_id FK
+        string file_key "kunci berkas / path nota"
+        string mime_type "tipe mime berkas foto"
+        int size_bytes "ukuran berkas dalam bytes"
+        datetime uploaded_at
+    }
+    CASH_HANDOVERS {
+        string id PK
+        string collector_id FK "petugas yang menyerahkan setoran"
+        int amount "rupiah, jumlah setoran tunai"
+        datetime handed_over_at "waktu penyerahan uang"
+        string received_by FK "admin penerima setoran"
+        string note "opsional, catatan setoran"
+        datetime created_at
+        datetime voided_at "nullable, waktu pembatalan"
+        string voided_by FK "nullable, admin pembatal"
+        string void_reason "nullable, alasan pembatalan"
+    }
 ```
 
-## 2. Kamus Data
+---
 
-Kolom "Wajib" = NOT NULL. Semua `id` berupa UUID yang dibuat di perangkat (kebutuhan offline).
+## 2. Kamus Data Lengkap (Berdasarkan Skema PostgreSQL Aktual)
+
+Setiap nilai `id` bertipe `text` (UUID string berformat v4) untuk mendukung pembuatan ID secara *Local-First* di sisi peramban/klien tanpa tabrakan.
 
 ### 2.1 ROLES
-| Kolom | Tipe | Wajib | Keterangan |
+Tabel master hak akses pengguna.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| name | string | ya | unik. Nilai awal: `collector`, `admin` |
+| `id` | text | Ya | Primary Key (UUID). |
+| `name` | text | Ya | Unik. Nilai baku: `collector`, `admin`. |
 
 ### 2.2 USERS
-| Kolom | Tipe | Wajib | Keterangan |
+Tabel akun pengguna (Petugas Lapangan dan Administrator).
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| full_name | string | ya | dari layar Registration |
-| email | string | ya | unik (💡 tanpa membedakan huruf besar/kecil) |
-| password_hash | string | ya | hanya hash, bukan password |
-| status | string | ya | `pending` (default), `approved`, `rejected` |
-| approved_by | uuid | tidak | FK → USERS (admin yang memutuskan) |
-| approved_at | datetime | tidak | terisi saat disetujui/ditolak |
-| created_at, updated_at | datetime | ya | |
-
-Aturan: hanya `approved` yang boleh login. Perpindahan status: `pending → approved` atau `pending → rejected`.
+| `id` | text | Ya | Primary Key (UUID). |
+| `full_name` | text | Ya | Nama lengkap pengguna. |
+| `email` | text | Ya | Alamat surel unik untuk autentikasi login. |
+| `password_hash` | text | Ya | Hash password menggunakan Bcrypt. |
+| `status` | text | Ya | Status verifikasi: `pending` (default), `approved`, `rejected`. |
+| `approved_by` | text | Tidak | FK → `users(id)` (Admin yang menyetujui). |
+| `approved_at` | timestamp(3) | Tidak | Waktu persetujuan/penolakan akun. |
+| `created_at` | timestamp(3) | Ya | Waktu pendaftaran akun (default `CURRENT_TIMESTAMP`). |
+| `updated_at` | timestamp(3) | Ya | Waktu terakhir pembaruan data profil. |
 
 ### 2.3 USER_ROLES
-| Kolom | Tipe | Wajib | Keterangan |
+Relasi *many-to-many* antara pengguna dan perannya.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| user_id | uuid | ya | PK gabungan, FK → USERS |
-| role_id | uuid | ya | PK gabungan, FK → ROLES |
-
-Pendaftar baru otomatis mendapat role `collector`. Role `admin` diberikan oleh admin. Satu user boleh punya dua role.
+| `user_id` | text | Ya | PK gabungan, FK → `users(id)` (RESTRICT). |
+| `role_id` | text | Ya | PK gabungan, FK → `roles(id)` (RESTRICT). |
 
 ### 2.4 HOUSES
-| Kolom | Tipe | Wajib | Keterangan |
+Data master rumah tangga warga binaan.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| owner_name | string | ya | nama pemilik (tampil di kartu) |
-| rt | string | ya | |
-| gang | string | ya | |
-| address_note | string | tidak | catatan alamat tambahan |
-| collector_id | uuid | ya | FK → USERS. **1 rumah hanya 1 petugas**; 1 petugas boleh banyak rumah. Hanya admin yang mengubahnya |
-| default_fee | int | ya | rupiah, default 5000, ≥ 0 |
-| next_due_date | date | tidak | kursor: tanggal jatuh tempo berikutnya yang **belum dibuatkan catatannya**. Kosong = rumah belum berjadwal |
-| interval_days | int | ya | default 7, ≥ 1 |
-| import_batch_id | uuid | tidak | FK → IMPORT_BATCHES |
-| is_active | bool | ya | default true; nonaktif = tidak dibuatkan catatan baru |
-| created_at, updated_at | datetime | ya | |
-| deleted_at | datetime | tidak | penghapusan lunak |
+| `id` | text | Ya | Primary Key (UUID). |
+| `owner_name` | text | Ya | Nama kepala keluarga / pemilik rumah. |
+| `rt` | text | Ya | Nomor Rukun Tetangga (mis. `01`, `02`). |
+| `gang` | text | Ya | Nama jalan, gang, atau blok rumah. |
+| `address_note` | text | Tidak | Catatan rute atau panduan penanda lokasi rumah. |
+| `collector_id` | text | Ya | FK → `users(id)`. Petugas yang bertugas memungut sampah di rumah ini. |
+| `default_fee` | integer | Ya | **Deprecated (Warisan v1)**: Nilai awal default `5000`. Penagihan operasional kini menggunakan sistem tarif per karung (`sacks_count` × tarif). Kolom dipertahankan untuk kompatibilitas data impor lama. |
+| `next_due_date` | date | Tidak | Kursor tanggal penarikan berikutnya yang belum dibuatkan catatannya. |
+| `interval_days` | integer | Ya | Interval frekuensi penarikan rutin (default `7` hari). |
+| `import_batch_id` | text | Tidak | FK → `import_batches(id)` jika data dimasukkan via batch import. |
+| `is_active` | boolean | Ya | `true` jika rumah masih aktif dilayani (default `true`). |
+| `created_at` | timestamp(3) | Ya | Waktu pendaftaran rumah. |
+| `updated_at` | timestamp(3) | Ya | Waktu terakhir perubahan master rumah. |
+| `deleted_at` | timestamp(3) | Tidak | Timestamp penghapusan lunak (*soft delete*). |
 
 ### 2.5 COLLECTION_SESSIONS
-| Kolom | Tipe | Wajib | Keterangan |
+Sesi operasional harian petugas di lapangan.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| collector_id | uuid | ya | FK → USERS |
-| session_date | date | ya | unik bersama collector_id |
-| status | string | ya | `not_started`, `in_progress`, `finished` |
-| started_at / finished_at | datetime | tidak | terisi saat "Mulai Ambil Sampah" / selesai |
-| updated_at | datetime | ya | |
-
-Hanya menandai petugas sudah memulai hari itu; tidak memiliki record. ⚠️ Cara sesi ditutup (manual atau otomatis) belum didesain.
+| `id` | text | Ya | Primary Key (UUID). |
+| `collector_id` | text | Ya | FK → `users(id)`. |
+| `session_date` | date | Ya | Tanggal operasional (unik per petugas per hari). |
+| `status` | text | Ya | Status sesi: `not_started` (default), `in_progress`, `finished`. |
+| `started_at` | timestamp(3) | Tidak | Waktu tombol "Mulai Ambil Sampah" ditekan. |
+| `finished_at` | timestamp(3) | Tidak | Waktu petugas menyelesaikan sesi harian. |
+| `updated_at` | timestamp(3) | Ya | Waktu pembaruan status sesi. |
 
 ### 2.6 PICKUP_RECORDS
-Satu baris = satu **kemunculan jatuh tempo** sebuah rumah.
-| Kolom | Tipe | Wajib | Keterangan |
+Catatan satu kejadian jatuh tempo pengambilan sampah untuk satu rumah.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| house_id | uuid | ya | FK → HOUSES |
-| collector_id | uuid | ya | FK → USERS. Petugas yang bertanggung jawab saat dicatat (ikut berubah bila admin memindahkan rumah dan catatan masih terbuka) |
-| due_date | date | ya | tanggal jatuh tempo menurut jadwal; **unik bersama house_id** |
-| pickup_status | string | ya | `belum_diambil` (default), `sudah_diambil`. "Skip" bukan status, lihat PICKUP_SKIPS |
-| picked_at | datetime | tidak | wajib terisi jika `sudah_diambil` |
-| bags_count | int | tidak | jumlah karung; wajib terisi jika `sudah_diambil`, ≥ 0 (⚠️ apakah minimal 1?) |
-| fee_amount | int | ya | rupiah, tagihan; salinan `default_fee` saat dibuat |
-| payment_status | string | ya | **turunan** dari pembayaran (cache): `belum_bayar`, `sebagian`, `lunas` |
-| created_at, updated_at | datetime | ya | |
+| `id` | text | Ya | Primary Key (UUID). |
+| `house_id` | text | Ya | FK → `houses(id)`. |
+| `collector_id` | text | Ya | FK → `users(id)`. Petugas penanggung jawab pada saat pencatatan. |
+| `due_date` | date | Ya | Tanggal jatuh tempo jadwal; unik per rumah (`house_id, due_date`). |
+| `pickup_status` | text | Ya | `belum_diambil` (default), `sudah_diambil`. |
+| `picked_at` | timestamp(3) | Tidak | Waktu riil pengambilan dilakukan oleh petugas. |
+| `sacks_count` | integer | Tidak | **Jumlah karung sampah yang diambil** (Prisma: `bagsCount`). Terisi saat `sudah_diambil`. |
+| `calculated_amount` | integer | Ya | **Total tagihan penarikan ini** (Prisma: `feeAmount`). Dihitung saat pengambilan berdasarkan `sacks_count` × tarif per karung (default `0` sebelum diambil). |
+| `payment_status` | text | Ya | Cache status: `belum_bayar` (default), `sebagian`, `lunas`. |
+| `created_at` | timestamp(3) | Ya | Waktu record di-generate. |
+| `updated_at` | timestamp(3) | Ya | Waktu status pengambilan atau pembayaran terakhir diperbarui. |
 
 ### 2.7 PICKUP_SKIPS
-| Kolom | Tipe | Wajib | Keterangan |
+Riwayat penandaan lewati (*skip*) rumah pada sesi penarikan harian.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| record_id | uuid | ya | FK → PICKUP_RECORDS |
-| skip_date | date | ya | unik bersama record_id (satu skip per catatan per hari) |
-| reason | string | ya | **wajib**, tidak boleh kosong; boleh diubah |
-| created_at, updated_at | datetime | ya | |
-
-⚠️ Jika alasan skip nanti berupa pilihan baku, perlu tabel/daftar nilai alasan.
+| `id` | text | Ya | Primary Key (UUID). |
+| `record_id` | text | Ya | FK → `pickup_records(id)`. |
+| `skip_date` | date | Ya | Tanggal pelewatan terjadi (unik per record per hari). |
+| `reason` | text | Ya | Alasan wajib mengapa rumah dilewati (mis. gerbang terkunci, warga tidak di rumah). |
+| `created_at` | timestamp(3) | Ya | Waktu pencatatan skip. |
+| `updated_at` | timestamp(3) | Ya | Waktu pengubahan alasan jika ada revisi. |
 
 ### 2.8 PAYMENTS
-Append-only: setiap uang masuk = satu baris.
-| Kolom | Tipe | Wajib | Keterangan |
+Pencatatan uang masuk pembayaran iuran sampah (*append-only*).
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| record_id | uuid | ya | FK → PICKUP_RECORDS (catatan yang dilunasi, dipilih petugas) |
-| received_by | uuid | ya | FK → USERS |
-| amount | int | ya | rupiah, > 0; dibatasi sebesar sisa catatan |
-| paid_at | datetime | ya | dasar perhitungan kartu Uang |
-| note | string | tidak | |
-| voided_at | datetime | tidak | terisi bila dibatalkan; pembayaran batal tidak dihitung |
-| updated_at | datetime | ya | berubah saat dibatalkan, agar terdeteksi sinkronisasi |
+| `id` | text | Ya | Primary Key (UUID). |
+| `record_id` | text | Ya | FK → `pickup_records(id)`. Catatan penarikan yang dibayar. |
+| `received_by` | text | Ya | FK → `users(id)`. Petugas yang menerima uang di lapangan. |
+| `amount` | integer | Ya | Nominal pembayaran (Rupiah, > 0). |
+| `paid_at` | timestamp(3) | Ya | Waktu penerimaan uang. |
+| `note` | text | Tidak | Catatan tambahan transaksi. |
+| `voided_at` | timestamp(3) | Tidak | Waktu pembatalan transaksi (jika transaksi dibatalkan/koreksi). |
+| `updated_at` | timestamp(3) | Ya | Waktu pembaruan status transaksi. |
+| `method` | text | Ya | Metode pembayaran: `tunai` (default), `qris`, `transfer`. |
+| `verification_status` | text | Ya | Status verifikasi kas: `terverifikasi` (default tunai), `belum_terverifikasi`, `ditolak`. |
+| `verified_by` | text | Tidak | FK → `users(id)`. Admin yang memverifikasi mutasi dana non-tunai. |
+| `verified_at` | timestamp(3) | Tidak | Waktu verifikasi dana dilakukan oleh Admin. |
 
 ### 2.9 HOUSE_FEE_HISTORY
-| Kolom | Tipe | Wajib | Keterangan |
+Audit trail perubahan tarif historis (legacy).
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| house_id | uuid | ya | FK → HOUSES |
-| old_fee, new_fee | int | ya | rupiah |
-| changed_by | uuid | ya | FK → USERS |
-| changed_at | datetime | ya | |
-
-Satu baris setiap `default_fee` berubah. Catatan yang sudah diambil tidak ikut berubah.
+| `id` | text | Ya | Primary Key (UUID). |
+| `house_id` | text | Ya | FK → `houses(id)`. |
+| `old_fee` | integer | Ya | Tarif lama dalam rupiah. |
+| `new_fee` | integer | Ya | Tarif baru dalam rupiah. |
+| `changed_by` | text | Ya | FK → `users(id)` yang melakukan perubahan. |
+| `changed_at` | timestamp(3) | Ya | Waktu perubahan dilakukan. |
 
 ### 2.10 SETTINGS
-| Kolom | Tipe | Wajib | Keterangan |
+Konfigurasi parameter global aplikasi.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| key | string | ya | PK. Saat ini: `kasbon_limit_amount` |
-| value | string | ya | nilai (rupiah bulat untuk batas kasbon, ≥ 0) |
-| updated_by | uuid | ya | FK → USERS (admin) |
-| updated_at | datetime | ya | |
-
-Batas kasbon: satu nilai global untuk semua rumah. ⚠️ Nilai awalnya belum ditentukan.
+| `key` | text | Ya | Primary Key. Contoh: `kasbon_limit_amount`, `sack_fee_amount`. |
+| `value` | text | Ya | Nilai konfigurasi yang tersimpan dalam format teks / string JSON. |
+| `updated_by` | text | Ya | FK → `users(id)`. Admin yang memperbarui setelan. |
+| `updated_at` | timestamp(3) | Ya | Waktu terakhir setelan dimutakhirkan. |
 
 ### 2.11 IMPORT_BATCHES
-| Kolom | Tipe | Wajib | Keterangan |
+Log batch impor berkas data rumah dan jadwal operasional.
+| Kolom | Tipe SQL | Wajib | Keterangan |
 |---|---|---|---|
-| id | uuid | ya | PK |
-| uploaded_by | uuid | ya | FK → USERS |
-| import_type | string | ya | `houses` atau `schedule` |
-| file_name | string | ya | |
-| file_type | string | ya | `xlsx`, `pdf`, `docx` |
-| status | string | ya | `previewed`, `confirmed`, `failed` |
-| total_rows, success_rows, failed_rows | int | ya | |
-| created_at | datetime | ya | |
+| `id` | text | Ya | Primary Key (UUID). |
+| `uploaded_by` | text | Ya | FK → `users(id)`. Admin yang mengunggah berkas. |
+| `import_type` | text | Ya | Jenis data yang diimpor: `houses` atau `schedule`. |
+| `file_name` | text | Ya | Nama asli berkas yang diunggah. |
+| `file_type` | text | Ya | Format berkas (`xlsx`, `csv`). |
+| `status` | text | Ya | Status hasil impor: `previewed`, `confirmed`, `failed`. |
+| `total_rows` | integer | Ya | Total baris dalam berkas. |
+| `success_rows` | integer | Ya | Jumlah baris yang sukses diimpor. |
+| `failed_rows` | integer | Ya | Jumlah baris yang gagal / ditolak. |
+| `created_at` | timestamp(3) | Ya | Waktu unggah berkas. |
 
-⚠️ Kolom file sumber belum diketahui; `HOUSES` mungkin bertambah kolom opsional (mis. nomor telepon) setelah ada contoh file.
+### 2.12 EXPENSE_CATEGORIES
+Kategori pengeluaran kas operasional penanganan sampah.
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `name` | text | Ya | Nama kategori (unik), mis. "Bahan Habis Pakai", "BBM & Pelumas", "Perawatan Motor/Gerobak". |
+| `kind` | text | Ya | Klasifikasi jenis belanja: `barang` (memerlukan rincian item), `operasional`, `lainnya`. |
+| `is_active` | boolean | Ya | Status keaktifan kategori (default `true`). Kategori tidak dihapus agar integritas laporan kas masa lalu terjaga. |
+| `created_at` | timestamp(3) | Ya | Waktu pembuatan kategori. |
+| `updated_at` | timestamp(3) | Ya | Waktu terakhir pengeditan kategori. |
 
-## 3. Constraint dan Indeks
+### 2.13 EXPENSES
+Pencatatan pengeluaran kas operasional yang dikelola oleh Administrator.
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `category_id` | text | Ya | FK → `expense_categories(id)`. |
+| `expense_date` | date | Ya | Tanggal transaksi pengeluaran (zona waktu lokal WIB). |
+| `amount` | integer | Ya | Total nominal pengeluaran dalam rupiah (> 0). Untuk belanja jenis `barang`, divalidasi harus sama dengan jumlah `line_total` pada `expense_items`. |
+| `description` | text | Ya | Keterangan detail keperluan pengeluaran. |
+| `vendor_name` | text | Tidak | Nama toko, bengkel, atau pihak ketiga rekanan. |
+| `recorded_by` | text | Ya | FK → `users(id)`. Admin yang mencatat pengeluaran. |
+| `created_at` | timestamp(3) | Ya | Waktu data dicatat ke sistem. |
+| `voided_at` | timestamp(3) | Tidak | Waktu pembatalan pengeluaran jika dilakukan koreksi/void. |
+| `voided_by` | text | Tidak | FK → `users(id)`. Admin yang membatalkan pengeluaran. |
+| `void_reason` | text | Tidak | Alasan wajib pembatalan transaksi pengeluaran. |
 
-### Keunikan
-| Tabel | Unik pada |
-|---|---|
-| USERS | email |
-| ROLES | name |
-| USER_ROLES | (user_id, role_id) |
-| PICKUP_RECORDS | (house_id, due_date) |
-| PICKUP_SKIPS | (record_id, skip_date) |
-| COLLECTION_SESSIONS | (collector_id, session_date) |
+### 2.14 EXPENSE_ITEMS
+Rincian item barang belanjaan untuk pengeluaran berjenis `barang`.
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `expense_id` | text | Ya | FK → `expenses(id)` (RESTRICT). |
+| `item_name` | text | Ya | Nama barang (mis. "Karung Plastik 50kg", "Bambu Pengait", "Oli Mesin"). |
+| `quantity` | integer | Ya | Kuantitas jumlah barang yang dibeli (> 0). |
+| `unit` | text | Ya | Satuan unit barang (mis. `lembar`, `buah`, `liter`, `pack`). |
+| `unit_price` | integer | Ya | Harga per satu satuan unit barang dalam rupiah. |
+| `line_total` | integer | Ya | Subtotal harga baris (`quantity` × `unit_price`). |
 
-### Aturan nilai
-- `houses.default_fee ≥ 0`, `houses.interval_days ≥ 1`.
-- `pickup_records`: `picked_at` dan `bags_count` terisi **jika dan hanya jika** `pickup_status = sudah_diambil`; `fee_amount ≥ 0`.
-- `pickup_skips.reason` tidak kosong setelah dipangkas spasi.
-- `payments.amount > 0`; jumlah pembayaran aktif (tanpa `voided_at`) pada satu catatan **tidak boleh melebihi** `fee_amount`; pembayaran hanya untuk catatan `sudah_diambil`.
-- `houses.collector_id` harus user `approved` ber-role `collector` (dijaga di lapisan aplikasi).
-- Semua FK **RESTRICT** (tanpa cascade delete). Penghapusan memakai `deleted_at`.
+### 2.15 EXPENSE_RECEIPTS
+Berkas lampiran foto bukti nota / kuitansi pengeluaran kas.
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `expense_id` | text | Ya | FK → `expenses(id)` (RESTRICT). |
+| `file_key` | text | Ya | Kunci lokasi atau nama berkas pada sistem penyimpanan lokal/cloud. |
+| `mime_type` | text | Ya | Tipe format berkas (mis. `image/jpeg`, `image/png`, `application/pdf`). |
+| `size_bytes` | integer | Ya | Ukuran berkas bukti dalam satuan byte. |
+| `uploaded_at` | timestamp(3) | Ya | Waktu unggah berkas nota. |
 
-### Indeks yang disarankan
-| Tabel | Indeks | Untuk |
+### 2.16 CASH_HANDOVERS
+Pencatatan penyerahan setoran uang tunai dari Petugas Lapangan kepada Administrator.
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `collector_id` | text | Ya | FK → `users(id)`. Petugas yang menyerahkan uang fisik. |
+| `amount` | integer | Ya | Jumlah nominal uang tunai yang disetorkan (Rupiah, > 0). |
+| `handed_over_at` | timestamp(3) | Ya | Waktu riil serah terima uang fisik terjadi (default `CURRENT_TIMESTAMP`). |
+| `received_by` | text | Ya | FK → `users(id)`. Admin bendahara yang menerima uang setoran. |
+| `note` | text | Tidak | Catatan tambahan perihal setoran (mis. "Setoran penarikan pagi RT 01"). |
+| `created_at` | timestamp(3) | Ya | Waktu pencatatan data ke sistem. |
+| `voided_at` | timestamp(3) | Tidak | Waktu pembatalan setoran bila terjadi salah input kas. |
+| `voided_by` | text | Tidak | FK → `users(id)`. Admin yang membatalkan setoran. |
+| `void_reason` | text | Tidak | Alasan wajib pembatalan transaksi setoran. |
+
+---
+
+## 3. Constraint dan Indeks Database
+
+### 3.1 Indeks Keunikan (Unique Constraints)
+| Tabel | Kolom Unik | Tujuan Integritas |
 |---|---|---|
-| HOUSES | (collector_id, is_active) | daftar rumah petugas |
-| HOUSES | (collector_id, next_due_date) | pembuatan catatan saat "Mulai Ambil Sampah" |
-| PICKUP_RECORDS | (collector_id, pickup_status, due_date) | Daftar Rumah, progres, terbawa |
-| PICKUP_RECORDS | (collector_id, picked_at) | kartu Karung + filter rentang |
-| PICKUP_RECORDS | (house_id, pickup_status) | kasbon per rumah |
-| PAYMENTS | (record_id) | total terbayar per catatan |
-| PAYMENTS | (received_by, paid_at) | kartu Uang + filter rentang |
-| USERS | (status) | daftar pendaftar pending |
-| Semua tabel tersinkron | (updated_at) | tarik perubahan saat sinkronisasi |
+| `users` | `email` | Mencegah pendaftaran ganda pada alamat email yang sama. |
+| `roles` | `name` | Menjamin keunikan nama peran (`collector`, `admin`). |
+| `user_roles` | `(user_id, role_id)` | Mencegah duplikasi pemberian peran ke pengguna yang sama. |
+| `collection_sessions` | `(collector_id, session_date)` | Satu petugas hanya memiliki tepat satu sesi penarikan per tanggal kalender. |
+| `pickup_records` | `(house_id, due_date)` | Mencegah duplikasi jadwal penarikan rumah pada tanggal jatuh tempo yang sama. |
+| `pickup_skips` | `(record_id, skip_date)` | Hanya satu catatan skip per record pengambilan dalam satu hari. |
+| `expense_categories` | `name` | Mencegah penamaan kategori pengeluaran ganda. |
 
-## 4. Rumus Turunan (tidak disimpan kecuali tertulis)
+### 3.2 Indeks Performa (B-Tree Indexes)
+| Tabel | Kolom Terindeks | Kasus Penggunaan Kueri |
+|---|---|---|
+| `houses` | `(collector_id, is_active)` | Filter daftar rumah aktif yang menjadi tanggung jawab petugas. |
+| `houses` | `(collector_id, next_due_date)` | Pembuatan otomatis *pickup records* saat sesi harian dimulai. |
+| `pickup_records` | `(collector_id, pickup_status, due_date)` | Layar Beranda, filter rumah belum diambil, dan perhitungan rumah terbawa. |
+| `pickup_records` | `(collector_id, picked_at)` | Rekap kartu Karung pada dashboard petugas harian/mingguan/bulanan. |
+| `pickup_records` | `(house_id, pickup_status)` | Agregasi riwayat kasbon/tunggakan per rumah. |
+| `payments` | `(record_id)` | Kalkulasi akumulasi pembayaran pada satu transaksi penarikan. |
+| `payments` | `(received_by, paid_at)` | Rekap kartu penerimaan kas petugas berdasarkan rentang tanggal. |
+| `payments` | `(method, verification_status)` | Filter antrean verifikasi pembayaran QRIS/Transfer oleh Admin. |
+| `expenses` | `(category_id, expense_date)` | Laporan rincian pengeluaran per kategori belanja. |
+| `expenses` | `(expense_date, voided_at)` | Laporan arus kas keluar bersih (mengabaikan transaksi void). |
+| `expense_items` | `(expense_id)` | Pengambilan daftar item belanjaan pada rincian voucher pengeluaran. |
+| `expense_receipts` | `(expense_id)` | Pemuatan galeri bukti foto nota pengeluaran. |
+| `cash_handovers` | `(collector_id, handed_over_at)` | Perhitungan saldo kas tunai yang masih dipegang oleh petugas. |
+| `cash_handovers` | `(voided_at)` | Audit dan rekapitulasi setoran kas aktif. |
+| `expense_categories` | `(is_active, name)` | Dropdown pemilihan kategori aktif pada form belanja barang/operasional. |
 
-| Nilai | Rumus |
-|---|---|
-| Total terbayar catatan | Σ `payments.amount` dengan `voided_at` kosong |
-| Sisa catatan | `fee_amount − total terbayar` (hanya catatan sudah diambil) |
-| `payment_status` | total = 0 → `belum_bayar`; 0 < total < fee → `sebagian`; total = fee → `lunas` |
-| Kasbon rumah | Σ sisa semua catatan sudah diambil milik rumah itu |
-| Peringatan kasbon | kasbon rumah > `kasbon_limit_amount` (hanya peringatan) |
-| Terbawa | `due_date` < hari ini **dan** `pickup_status = belum_diambil` |
-| Status kartu | sudah diambil → ikut `payment_status` (hijau / kuning / merah); belum diambil dan ada skip hari ini → **Skip** (merah nuansa berbeda); selain itu abu-abu |
-| Progres Beranda | diambil hari ini ÷ (diambil hari ini + belum diambil di daftar hari ini); skip bukan selesai |
-| Kartu Karung | Σ `bags_count` dengan `picked_at` dalam rentang |
-| Kartu Uang | Σ `payments.amount` aktif dengan `paid_at` dalam rentang |
-| Rentang | Hari ini; Mingguan = Senin–Minggu berjalan; Bulanan = bulan kalender berjalan 💡 |
-| Pembuatan catatan | untuk tiap rumah aktif dengan `next_due_date ≤ hari ini`: buat catatan (house_id, due_date = next_due_date), lalu `next_due_date += interval_days`, ulangi sampai melewati hari ini |
+---
 
-`payment_status` disimpan sebagai cache dan **dihitung ulang setiap pembayaran berubah**; sumber kebenarannya tetap tabel `PAYMENTS`.
+## 4. Rumus Bisnis & Aturan Kalkulasi
 
-## 5. Perubahan Skema Saat Pengubahan
+1. **Tagihan Pengambilan (Pay-per-Sack):**
+   $$\text{calculated\_amount} = \text{sacks\_count} \times \text{sack\_fee\_amount}$$
+   *Tagihan dihitung secara dinamis saat status pengambilan diubah menjadi `sudah_diambil`. Sebelum diambil, `calculated_amount` bernilai 0.*
 
-| Kejadian | Efek pada data |
-|---|---|
-| Petugas mengubah nominal rumah | `default_fee` berubah; `fee_amount` catatan rumah itu yang **belum diambil** ikut berubah; baris baru di `HOUSE_FEE_HISTORY`; catatan sudah diambil tetap |
-| Rumah diambil | `pickup_status = sudah_diambil`, `picked_at`, `bags_count`; kursor jadwal **tidak** bergeser |
-| Skip | baris baru/ubah di `PICKUP_SKIPS` untuk hari itu; catatan tetap terbuka dan muncul lagi besok |
-| Pembayaran | baris baru di `PAYMENTS`; `payment_status` dihitung ulang |
-| Koreksi pembayaran | `voided_at` diisi (baris tidak dihapus); `payment_status` dihitung ulang |
-| Admin memindahkan rumah | `houses.collector_id` berubah; `collector_id` pada catatan **terbuka** ikut pindah; catatan sudah diambil tetap atas nama petugas lama |
-| Persetujuan admin | `users.status`, `approved_by`, `approved_at` |
+2. **Total Pembayaran per Catatan:**
+   $$\text{Total Terbayar} = \sum \text{payments.amount} \quad (\text{hanya pembayaran aktif: } \text{voided\_at IS NULL} \land \text{verification\_status} \neq \text{'ditolak'})$$
 
-## 6. Aturan Sinkronisasi (offline)
+3. **Sisa Tagihan (Kasbon Catatan):**
+   $$\text{Sisa Catatan} = \max(0, \, \text{calculated\_amount} - \text{Total Terbayar})$$
 
-- ID dibuat di perangkat; identitas catatan pengambilan adalah **(house_id, due_date)** sehingga pembuatan ganda tidak menghasilkan duplikat.
-- Setiap tabel tersinkron punya `updated_at`; baris yang dihapus ditandai `deleted_at`.
-- `PAYMENTS` bersifat tambah-saja; pembatalan memperbarui `voided_at` + `updated_at`.
-- Server memeriksa ulang batas "total pembayaran ≤ fee_amount" saat menerima data; pelanggaran ditandai konflik.
-- Metadata sinkronisasi (`sync_status`, antrean perubahan) **hanya ada di perangkat**, tidak masuk skema server.
-- Bentrok yang tersisa diselesaikan dengan 💡 `updated_at` terbaru berlaku; pemindahan rumah oleh admin saat petugas offline diberi pemberitahuan.
+4. **Cache Status Pembayaran (`payment_status`):**
+   - $\text{Total Terbayar} = 0 \longrightarrow \text{"belum\_bayar"}$
+   - $0 < \text{Total Terbayar} < \text{calculated\_amount} \longrightarrow \text{"sebagian"}$
+   - $\text{Total Terbayar} \ge \text{calculated\_amount} \longrightarrow \text{"lunas"}$
 
-## 7. Sengaja Tidak Dimasukkan
+5. **Saldo Kas Tunai Petugas (Cash in Hand):**
+   $$\text{Saldo Tunai Petugas} = \sum \text{payments.amount (metode tunai, aktif)} - \sum \text{cash\_handovers.amount (aktif)}$$
+   *Uang pembayaran non-tunai (QRIS/Transfer) tidak masuk ke saldo fisik petugas.*
 
-- Kategori/berat sampah, foto bukti, laporan kendala (tidak ada di desain).
-- Akun warga/pemilik rumah (pemilik hanya data pada rumah).
-- Tabel penugasan banyak petugas per rumah (diputuskan 1 rumah 1 petugas).
-- Riwayat pemindahan rumah (💡 opsional nanti: tabel riwayat kepemilikan bila perlu audit).
-- Rincian galat per baris import (saat ini hanya jumlah gagal).
-- Notifikasi dan log audit umum.
+6. **Laporan Kas Bersih (Net Cash Flow):**
+   $$\text{Arus Kas Masuk} = \sum \text{payments.amount (tunai aktif)} + \sum \text{payments.amount (non-tunai terverifikasi)}$$
+   $$\text{Arus Kas Keluar} = \sum \text{expenses.amount (aktif)}$$
+   $$\text{Surplus/Defisit Kas} = \text{Arus Kas Masuk} - \text{Arus Kas Keluar}$$
 
-## 8. Asumsi yang Perlu Disetujui (💡)
+---
 
-1. **Rupiah disimpan sebagai bilangan bulat** (tanpa desimal), karena iuran Rp5.000 dan tidak ada sen.
-2. **Waktu:** `datetime` disimpan dalam UTC; semua `date` bisnis (due_date, skip_date, session_date, batas rentang mingguan/bulanan) memakai **zona waktu lokal petugas** (WIB).
-3. **`payment_status` disimpan sebagai cache turunan** (bukan sumber kebenaran).
-4. **Email unik tanpa membedakan huruf besar/kecil.**
-5. **Semua FK RESTRICT**; penghapusan hanya lunak.
-6. **`bags_count` boleh 0** (⚠️ atau minimal 1?).
+## 5. Sinkronisasi Offline & Integritas Data
 
-## 9. Hal Terbuka yang Bisa Menambah Kolom
-
-| Hal | Dampak pada ERD |
-|---|---|
-| Contoh file import | kolom opsional baru di `HOUSES` (mis. telepon), aturan pencocokan duplikat |
-| Alasan skip baku | tabel/daftar nilai alasan, atau kolom kategori di `PICKUP_SKIPS` |
-| Nilai awal batas kasbon | baris awal di `SETTINGS` |
-| Cara admin pertama dibuat | data awal (seed) di `USERS` dan `USER_ROLES` |
-| Mekanisme lupa password | tabel token reset (jika dipakai) |
-| Cara sesi ditutup | perilaku `COLLECTION_SESSIONS.status` |
-| Layar ikon navigasi 1, 2, 4 | bergantung fungsinya (mungkin tidak menambah tabel) |
-
-Selain tujuh hal di atas, struktur tabel inti dinyatakan **final**.
+- **Integritas Foreign Key:** Semua relasi tabel menggunakan aturan **RESTRICT** untuk mencegah penghapusan data bertingkat (*cascade delete*) yang berisiko merusak audit trail finansial.
+- **Append-Only Accounting:** Pembayaran, pengeluaran, dan setoran tunai bersifat *append-only*. Koreksi kesalahan tidak pernah menghapus baris data secara fisik, melainkan melalui pengisian atribut `voided_at`, `voided_by`, dan `void_reason`.
+- **Idempotensi Sinkronisasi:** Kombinasi kunci alami seperti `(house_id, due_date)` pada jadwal penarikan menjamin perangkat offline yang mengirim ulang antrean outbox tidak akan menghasilkan catatan penarikan ganda di server.

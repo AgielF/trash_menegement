@@ -28,6 +28,10 @@ graph TD
             M_Pay["Payments Module"]
             M_Admin["Admin & Settings Module"]
             M_Sync["Sync & Conflict Resolver Module"]
+            M_Import["Import Module"]
+            M_Exp["Expenses Module"]
+            M_Handover["Cash Handovers Module"]
+            M_Report["Reports Module"]
         end
         
         API --> M_Auth
@@ -36,6 +40,10 @@ graph TD
         API --> M_Pay
         API --> M_Admin
         API --> M_Sync
+        API --> M_Import
+        API --> M_Exp
+        API --> M_Handover
+        API --> M_Report
     end
 
     subgraph DB ["Database Server"]
@@ -49,3 +57,7 @@ graph TD
     M_Pay <-->|"Prisma ORM"| PG
     M_Admin <-->|"Prisma ORM"| PG
     M_Sync <-->|"Prisma ORM"| PG
+    M_Import <-->|"Prisma ORM"| PG
+    M_Exp <-->|"Prisma ORM"| PG
+    M_Handover <-->|"Prisma ORM"| PG
+    M_Report <-->|"Prisma ORM"| PG
