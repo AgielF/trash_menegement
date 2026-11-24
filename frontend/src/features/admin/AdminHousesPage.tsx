@@ -13,14 +13,6 @@ function formatDate(value: string | null): string {
   return value === null ? 'Belum dijadwalkan' : formatWibDateLabel(new Date(value))
 }
 
-function formatFee(value: number): string {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(value)
-}
-
 export function AdminHousesPage(): React.ReactElement {
   const navigate = useNavigate()
   const [houses, setHouses] = useState<readonly AdminHouse[]>([])
@@ -112,7 +104,7 @@ export function AdminHousesPage(): React.ReactElement {
                     Petugas
                   </th>
                   <th scope="col" className="px-4 py-3 font-bold">
-                    Nominal Default
+                    Tarif Pengambilan
                   </th>
                   <th scope="col" className="px-4 py-3 font-bold">
                     Jatuh Tempo
@@ -142,7 +134,7 @@ export function AdminHousesPage(): React.ReactElement {
                         <span className="text-neutral-500">{house.collector.email}</span>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-neutral-700">
-                        {formatFee(house.defaultFee)}
+                        Rp 5.000 / karung
                       </td>
                       <td className="px-4 py-3 text-neutral-700">
                         <span className="block">{formatDate(house.nextDueDate)}</span>

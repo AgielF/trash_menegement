@@ -103,6 +103,18 @@ export function AdminSettingsPage(): React.ReactElement {
               Pratinjau dan import data rumah dari spreadsheet.
             </p>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              void navigate(APP_PATHS.adminFinance)
+            }}
+            className="rounded-2xl bg-white px-4 py-4 text-left shadow-sm focus-visible:ring-2 focus-visible:ring-action"
+          >
+            <h2 className="text-sm font-bold text-neutral-900">Keuangan &amp; Pengeluaran</h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              Kelola kategori, pengeluaran, setoran tunai, dan laporan kas.
+            </p>
+          </button>
           <div className="rounded-2xl bg-white px-4 py-4 shadow-sm">
             <h2 className="text-sm font-bold text-neutral-900">Pengaturan Global</h2>
             <p className="mt-1 text-xs text-neutral-600">

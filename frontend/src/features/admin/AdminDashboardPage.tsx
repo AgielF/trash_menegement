@@ -141,6 +141,18 @@ export function AdminDashboardPage(): React.ReactElement {
             )
           })}
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            void navigate(APP_PATHS.adminFinance)
+          }}
+          className="mt-3 w-full rounded-2xl bg-white p-4 text-left shadow-sm transition hover:bg-white/80 focus-visible:ring-2 focus-visible:ring-action"
+        >
+          <h2 className="text-sm font-bold text-neutral-900">Keuangan &amp; Pengeluaran</h2>
+          <p className="mt-1 text-xs text-neutral-600">
+            Catat belanja, setoran tunai, kelola kategori, dan lihat laporan kas.
+          </p>
+        </button>
       </section>
     </div>
   )

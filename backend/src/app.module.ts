@@ -12,6 +12,9 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { ImportModule } from './modules/import/import.module';
+import { ExpensesModule } from './modules/expenses/expenses.module';
+import { CashHandoversModule } from './modules/cash-handovers/cash-handovers.module';
+import { ReportsModule } from './modules/reports/reports.module';
 
 @Module({
   imports: [
@@ -32,6 +35,9 @@ import { ImportModule } from './modules/import/import.module';
     AdminModule,
     SyncModule,
     ImportModule,
+    ExpensesModule,
+    CashHandoversModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

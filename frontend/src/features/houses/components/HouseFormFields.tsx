@@ -86,30 +86,17 @@ export function HouseFormFields({
           update('addressNote', value)
         }}
       />
-      <div className="grid grid-cols-2 gap-3">
-        <FormField
-          label="Nominal default (Rp)"
-          name="defaultFee"
-          type="number"
-          min="0"
-          value={form.defaultFee}
-          required
-          onChange={(value) => {
-            update('defaultFee', value)
-          }}
-        />
-        <FormField
-          label="Interval (hari)"
-          name="intervalDays"
-          type="number"
-          min="1"
-          value={form.intervalDays}
-          required
-          onChange={(value) => {
-            update('intervalDays', value)
-          }}
-        />
-      </div>
+      <FormField
+        label="Interval (hari)"
+        name="intervalDays"
+        type="number"
+        min="1"
+        value={form.intervalDays}
+        required
+        onChange={(value) => {
+          update('intervalDays', value)
+        }}
+      />
       <FormField
         label="Jatuh tempo berikutnya"
         name="nextDueDate"

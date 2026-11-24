@@ -5,6 +5,7 @@ import { Dialog } from '@/shared/components/ui/Dialog'
 import { TextField } from '@/shared/components/ui/TextField'
 import { useToast } from '@/shared/components/ui/toast-constants'
 import { formatWibDateLabel } from '@/shared/lib/date'
+import { PICKUP_FEE_PER_SACK } from '../service'
 
 export const QDialog = Dialog
 
@@ -36,19 +37,24 @@ export function PickupModal({
   const { showToast } = useToast()
 
   const isPicked = record.pickupStatus === 'sudah_diambil'
+  const parsedBagsCount = /^\d+$/.test(bagsCount) ? Number(bagsCount) : null
+  const calculatedAmount =
+    parsedBagsCount !== null && Number.isSafeInteger(parsedBagsCount)
+      ? parsedBagsCount * PICKUP_FEE_PER_SACK
+      : null
+  const formatRupiah = (amount: number): string => `Rp ${amount.toLocaleString('id-ID')}`
 
   async function confirmPickup(): Promise<void> {
-    const parsed = Number.parseInt(bagsCount, 10)
-    if (Number.isNaN(parsed) || parsed < 0) {
-      onErrorSetter('Jumlah karung harus berupa angka 0 atau lebih.')
+    if (parsedBagsCount === null || !Number.isSafeInteger(parsedBagsCount)) {
+      onErrorSetter('Jumlah karung harus berupa bilangan bulat 0 atau lebih.')
       return
     }
     setBusy(true)
     try {
-      await recordPickup(record, parsed)
+      await recordPickup(record, parsedBagsCount)
       onDone()
       onClose()
-      showToast(`Pengambilan ${parsed.toString()} karung tercatat.`, 'success')
+      showToast(`Pengambilan ${parsedBagsCount.toString()} karung tercatat.`, 'success')
     } catch (caught: unknown) {
       onErrorSetter(caught instanceof Error ? caught.message : 'Gagal menyimpan.')
     } finally {
@@ -66,8 +72,8 @@ export function PickupModal({
       {isPicked ? (
         <div className="space-y-3">
           <p className="text-sm text-neutral-700">
-            Sudah diambil ({record.bagsCount ?? '—'} karung). Pembayaran dicatat di layar
-            Kasbon/Uang.
+            Sudah diambil ({record.bagsCount ?? '—'} karung) · tagihan{' '}
+            {formatRupiah(record.feeAmount)}. Pembayaran dicatat di layar Kasbon/Uang.
           </p>
           <Button label="Tutup" variant="pill-green" onClick={onClose} />
         </div>
@@ -83,6 +89,14 @@ export function PickupModal({
               setBagsCount(value)
             }}
           />
+          <p
+            aria-live="polite"
+            className="rounded-xl bg-surface px-4 py-3 text-sm font-semibold text-neutral-800"
+          >
+            {calculatedAmount === null || parsedBagsCount === null
+              ? 'Masukkan jumlah karung untuk melihat total tagihan.'
+              : `${parsedBagsCount.toString()} Karung × ${formatRupiah(PICKUP_FEE_PER_SACK)} = ${formatRupiah(calculatedAmount)}`}
+          </p>
           <Button
             label="Simpan Pengambilan"
             variant="pill-green"

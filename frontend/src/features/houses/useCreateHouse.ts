@@ -10,7 +10,6 @@ export interface HouseFormValues {
   rt: string
   gang: string
   addressNote: string
-  defaultFee: string
   intervalDays: string
   nextDueDate: string
   collectorId: string
@@ -21,7 +20,6 @@ const INITIAL_FORM: HouseFormValues = {
   rt: '',
   gang: '',
   addressNote: '',
-  defaultFee: '5000',
   intervalDays: '7',
   nextDueDate: toWibDateString(getTodayWib()),
   collectorId: '',
@@ -67,7 +65,6 @@ export function useCreateHouse(houseId?: string): {
                 rt: house.rt,
                 gang: house.gang,
                 addressNote: house.addressNote ?? '',
-                defaultFee: String(house.defaultFee),
                 intervalDays: String(house.intervalDays),
                 nextDueDate: house.nextDueDate?.slice(0, 10) ?? '',
                 collectorId: house.collector.id,
@@ -104,13 +101,7 @@ export function useCreateHouse(houseId?: string): {
   async function submit(): Promise<boolean> {
     setBusy(true)
     setError(null)
-    const defaultFee = Number(form.defaultFee)
     const intervalDays = Number(form.intervalDays)
-    if (!Number.isInteger(defaultFee) || defaultFee < 0) {
-      setError('Nominal default harus bilangan bulat minimal 0.')
-      setBusy(false)
-      return false
-    }
     if (!Number.isInteger(intervalDays) || intervalDays < 1) {
       setError('Interval harus bilangan bulat minimal 1 hari.')
       setBusy(false)
@@ -128,7 +119,6 @@ export function useCreateHouse(houseId?: string): {
         rt: form.rt.trim(),
         gang: form.gang.trim(),
         addressNote: form.addressNote.trim() || undefined,
-        defaultFee,
         intervalDays,
         nextDueDate: form.nextDueDate,
         ...(isAdmin ? { collectorId: form.collectorId } : {}),

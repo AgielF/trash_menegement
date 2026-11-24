@@ -7,6 +7,8 @@ import { getTodayWib, toWibDateString } from '@/shared/lib/date'
 import { startDayResponseSchema, statsResponseSchema, todayPickupSchema } from './schemas'
 import type { StartDayResponse, StatsRange, StatsResponse, TodayPickup } from './schemas'
 
+export const PICKUP_FEE_PER_SACK = 5000
+
 /** "Hari ini" menurut kalender WIB sebagai YYYY-MM-DD. */
 export function todayKey(): string {
   return toWibDateString(getTodayWib())
@@ -59,6 +61,7 @@ export async function recordPickup(record: PickupRow, bagsCount: number): Promis
     pickupStatus: 'sudah_diambil',
     pickedAt: nowIso,
     bagsCount,
+    feeAmount: bagsCount * PICKUP_FEE_PER_SACK,
     updatedAt: nowIso,
   }
   await db.pickups.put(updated)
@@ -66,7 +69,7 @@ export async function recordPickup(record: PickupRow, bagsCount: number): Promis
     clientRef: newId(),
     method: 'PATCH',
     url: `/pickups/${record.id}/pickup`,
-    body: { bagsCount },
+    body: { sacksCount: bagsCount },
   })
   return updated
 }

@@ -83,11 +83,6 @@ export class HousesService {
       if (dto.defaultFee !== undefined && dto.defaultFee !== house.defaultFee) {
         data.defaultFee = dto.defaultFee;
 
-        await tx.pickupRecord.updateMany({
-          where: { houseId: house.id, pickupStatus: 'belum_diambil' },
-          data: { feeAmount: dto.defaultFee },
-        });
-
         await tx.houseFeeHistory.create({
           data: {
             houseId: house.id,

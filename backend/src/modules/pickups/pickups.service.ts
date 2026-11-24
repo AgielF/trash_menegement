@@ -14,6 +14,8 @@ import {
 import { RecordPickupDto } from './dto/record-pickup.dto';
 import { SkipRecordDto } from './dto/skip-record.dto';
 
+const FEE_PER_SACK = 5000;
+
 @Injectable()
 export class PickupsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -69,7 +71,8 @@ export class PickupsService {
               dueDate,
               pickupStatus: 'belum_diambil',
               paymentStatus: 'belum_bayar',
-              feeAmount: house.defaultFee,
+              // Tagihan baru dihitung saat petugas mencatat jumlah karung.
+              feeAmount: 0,
             },
             update: {},
           });
@@ -103,6 +106,11 @@ export class PickupsService {
     collectorId: string,
     dto: RecordPickupDto,
   ) {
+    const sacksCount =
+      dto.sacksCount ?? dto.sacks_count ?? dto.jumlah_karung ?? dto.bagsCount;
+    if (sacksCount === undefined) {
+      throw new BadRequestException('Jumlah karung wajib diisi');
+    }
     const record = await this.prisma.pickupRecord.findUnique({
       where: { id: recordId },
     });
@@ -121,7 +129,9 @@ export class PickupsService {
       data: {
         pickupStatus: 'sudah_diambil',
         pickedAt: new Date(),
-        bagsCount: dto.bagsCount,
+        bagsCount: sacksCount,
+        feeAmount: sacksCount * FEE_PER_SACK,
+        paymentStatus: sacksCount === 0 ? 'lunas' : 'belum_bayar',
       },
       include: {
         house: {

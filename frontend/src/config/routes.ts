@@ -3,12 +3,19 @@ import clipboardIcon from '@/assets/images/cicon-clibboard.png'
 import houseIcon from '@/assets/images/icon-rumah-footerbar.png'
 import moneyIcon from '@/assets/images/icon-money-footerbar.png'
 import peopleIcon from '@/assets/images/icon-profile-footerbar.png'
-import { Building2, LayoutDashboard, Settings, type LucideIcon } from 'lucide-react'
+import {
+  Building2,
+  CircleDollarSign,
+  LayoutDashboard,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react'
 import { useAuthStore } from '@/features/auth/store'
 import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage'
 import { AdminHousesPage } from '@/features/admin/AdminHousesPage'
 import { AdminPendingPage } from '@/features/admin/AdminPendingPage'
 import { AdminSettingsPage } from '@/features/admin/AdminSettingsPage'
+import { AdminFinancePage } from '@/features/admin/AdminFinancePage'
 import { ImportPage } from '@/features/admin/ImportPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
@@ -39,6 +46,7 @@ export const APP_PATHS = {
   adminHouses: '/admin/houses',
   adminPending: '/admin/pending',
   adminSettings: '/admin/settings',
+  adminFinance: '/admin/finance',
   adminImport: '/admin/import',
 } as const
 
@@ -179,6 +187,17 @@ export const APP_ROUTES: readonly AppRoute[] = [
     navIcon: Settings,
     navRoles: ['admin'],
     navOrder: 3,
+  },
+  {
+    path: APP_PATHS.adminFinance,
+    element: createElement(AdminFinancePage),
+    requiredRole: 'admin',
+    parentPath: APP_PATHS.admin,
+    showInNav: true,
+    navLabel: 'Keuangan',
+    navIcon: CircleDollarSign,
+    navRoles: ['admin'],
+    navOrder: 4,
   },
   {
     path: APP_PATHS.adminImport,

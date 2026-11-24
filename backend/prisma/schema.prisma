@@ -31,11 +31,17 @@ model User {
   approvedUsers User[]              @relation("UserApproval")
   houses        House[]             @relation("CollectorHouses")
   pickups       PickupRecord[]
-  payments      Payment[]
+  payments      Payment[]          @relation("PaymentReceiver")
   sessions      CollectionSession[]
   importBatches ImportBatch[]
   feeHistories  HouseFeeHistory[]
   settings      Setting[]
+  expensesRecorded Expense[]       @relation("ExpenseRecorder")
+  expensesVoided   Expense[]       @relation("ExpenseVoider")
+  cashHandoversReceived CashHandover[] @relation("HandoverReceiver")
+  cashHandoversMade     CashHandover[] @relation("HandoverCollector")
+  cashHandoversVoided   CashHandover[] @relation("HandoverVoider")
+  paymentsVerified      Payment[]       @relation("PaymentVerifier")
 
   @@map("users")
 }
@@ -57,6 +63,7 @@ model House {
   gang          String
   addressNote   String?   @map("address_note")
   collectorId   String    @map("collector_id")
+  /// Deprecated: retained for legacy imports only. Pickup billing is per sack.
   defaultFee    Int       @default(5000) @map("default_fee")
   nextDueDate   DateTime? @map("next_due_date") @db.Date
   intervalDays  Int       @default(7) @map("interval_days")
@@ -98,8 +105,8 @@ model PickupRecord {
   dueDate       DateTime  @map("due_date") @db.Date
   pickupStatus  String    @default("belum_diambil") @map("pickup_status")
   pickedAt      DateTime? @map("picked_at")
-  bagsCount     Int?      @map("bags_count")
-  feeAmount     Int       @map("fee_amount")
+  bagsCount     Int?      @map("sacks_count")
+  feeAmount     Int       @default(0) @map("calculated_amount")
   paymentStatus String    @default("belum_bayar") @map("payment_status")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
@@ -131,20 +138,26 @@ model PickupSkip {
 }
 
 model Payment {
-  id         String    @id @default(uuid())
-  recordId   String    @map("record_id")
-  receivedBy String    @map("received_by")
-  amount     Int
-  paidAt     DateTime  @map("paid_at")
-  note       String?
-  voidedAt   DateTime? @map("voided_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  id                 String    @id @default(uuid())
+  recordId           String    @map("record_id")
+  receivedBy         String    @map("received_by")
+  amount             Int
+  method             String    @default("tunai")
+  verificationStatus String    @default("terverifikasi") @map("verification_status")
+  verifiedBy         String?   @map("verified_by")
+  verifiedAt         DateTime? @map("verified_at")
+  paidAt             DateTime  @map("paid_at")
+  note               String?
+  voidedAt           DateTime? @map("voided_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  record   PickupRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
-  receiver User         @relation(fields: [receivedBy], references: [id], onDelete: Restrict)
+  record     PickupRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  receiver   User         @relation("PaymentReceiver", fields: [receivedBy], references: [id], onDelete: Restrict)
+  verifier   User?        @relation("PaymentVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
 
   @@index([recordId])
   @@index([receivedBy, paidAt])
+  @@index([method, verificationStatus])
   @@map("payments")
 }
 
@@ -189,4 +202,92 @@ model ImportBatch {
   houses   House[]
 
   @@map("import_batches")
+}
+
+model ExpenseCategory {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  kind      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  expenses Expense[]
+
+  @@index([isActive, name])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id          String    @id @default(uuid())
+  categoryId  String    @map("category_id")
+  expenseDate DateTime  @map("expense_date") @db.Date
+  amount      Int
+  description String
+  vendorName  String?   @map("vendor_name")
+  recordedBy  String    @map("recorded_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  voidedAt    DateTime? @map("voided_at")
+  voidedBy    String?   @map("voided_by")
+  voidReason  String?   @map("void_reason")
+
+  category ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  recorder User            @relation("ExpenseRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  voider   User?           @relation("ExpenseVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+  items    ExpenseItem[]
+  receipts ExpenseReceipt[]
+
+  @@index([expenseDate, voidedAt])
+  @@index([categoryId, expenseDate])
+  @@map("expenses")
+}
+
+model ExpenseItem {
+  id        String @id @default(uuid())
+  expenseId String @map("expense_id")
+  itemName  String @map("item_name")
+  quantity  Int
+  unit      String
+  unitPrice Int    @map("unit_price")
+  lineTotal Int    @map("line_total")
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([expenseId])
+  @@map("expense_items")
+}
+
+model ExpenseReceipt {
+  id        String   @id @default(uuid())
+  expenseId String   @map("expense_id")
+  fileKey   String   @map("file_key")
+  mimeType  String   @map("mime_type")
+  sizeBytes Int      @map("size_bytes")
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@index([expenseId])
+  @@map("expense_receipts")
+}
+
+model CashHandover {
+  id           String    @id @default(uuid())
+  collectorId  String    @map("collector_id")
+  amount       Int
+  handedOverAt DateTime  @default(now()) @map("handed_over_at")
+  receivedBy   String    @map("received_by")
+  note         String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  voidedAt     DateTime? @map("voided_at")
+  voidedBy     String?   @map("voided_by")
+  voidReason   String?   @map("void_reason")
+
+  collector User  @relation("HandoverCollector", fields: [collectorId], references: [id], onDelete: Restrict)
+  receiver  User  @relation("HandoverReceiver", fields: [receivedBy], references: [id], onDelete: Restrict)
+  voider    User? @relation("HandoverVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+
+  @@index([collectorId, handedOverAt])
+  @@index([voidedAt])
+  @@map("cash_handovers")
 }

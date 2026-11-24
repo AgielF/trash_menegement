@@ -12,6 +12,7 @@ interface CollectionSync {
 }
 
 const EPOCH = new Date(0);
+const FEE_PER_SACK = 5000;
 
 /** Konversi aman ke number (nilai lokal bisa datang sebagai string). */
 function asNumber(value: unknown): number | null {
@@ -234,12 +235,31 @@ export class SyncService {
 
         const dueDate = asDate(item.dueDate);
         if (server || dueDate) {
+          const sacksCount = asInt(item.bagsCount);
+          const isPickedUp = asText(item.pickupStatus) === 'sudah_diambil';
+          const calculatedAmount =
+            isPickedUp && sacksCount !== null
+              ? sacksCount * FEE_PER_SACK
+              : server?.feeAmount ?? 0;
+          const paidAggregate = server && isPickedUp
+            ? await this.prisma.payment.aggregate({
+                where: { recordId: server.id, voidedAt: null },
+                _sum: { amount: true },
+              })
+            : null;
+          const activePaid = paidAggregate?._sum.amount ?? 0;
           const data = {
             pickupStatus: asText(item.pickupStatus),
             pickedAt: asDate(item.pickedAt) ?? undefined,
-            bagsCount: asInt(item.bagsCount) ?? undefined,
-            feeAmount: asInt(item.feeAmount) ?? undefined,
-            paymentStatus: asText(item.paymentStatus),
+            bagsCount: sacksCount ?? undefined,
+            feeAmount: calculatedAmount,
+            paymentStatus: isPickedUp
+              ? calculatedAmount === 0 || activePaid >= calculatedAmount
+                ? 'lunas'
+                : activePaid > 0
+                  ? 'sebagian'
+                  : 'belum_bayar'
+              : asText(item.paymentStatus),
           };
 
           if (!server) {

@@ -12,7 +12,6 @@ export interface CreateHouseBody {
   rt: string
   gang: string
   addressNote?: string
-  defaultFee: number
   intervalDays: number
   nextDueDate: string
   collectorId?: string
