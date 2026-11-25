@@ -5,6 +5,7 @@ import { cachedGet } from '@/shared/api/requestCache'
 export const adminHouseSchema = z.object({
   id: z.string().min(1),
   ownerName: z.string(),
+  areaId: z.string().nullable(),
   rt: z.string(),
   gang: z.string(),
   addressNote: z.string().nullable(),
@@ -13,11 +14,13 @@ export const adminHouseSchema = z.object({
   intervalDays: z.number().int(),
   isActive: z.boolean(),
   deletedAt: z.string().nullable(),
-  collector: z.object({
-    id: z.string().min(1),
-    fullName: z.string(),
-    email: z.string(),
-  }),
+  collector: z
+    .object({
+      id: z.string().min(1),
+      fullName: z.string(),
+      email: z.string(),
+    })
+    .nullable(),
 })
 
 export const collectorSchema = z.object({
@@ -55,10 +58,113 @@ export const importConfirmSchema = z.object({
   failedRows: z.number().int(),
 })
 
+// Area schemas
+export const areaSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  routeNotes: z.string().nullable(),
+  isActive: z.boolean(),
+  collectors: z.array(
+    z.object({
+      collector: z.object({
+        id: z.string().min(1),
+        fullName: z.string(),
+        email: z.string(),
+      }),
+    }),
+  ),
+  houses: z.array(
+    z.object({
+      id: z.string().min(1),
+      ownerName: z.string(),
+      routeOrder: z.number().int().nullable(),
+    }),
+  ),
+})
+
+export const areaRouteSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  routeNotes: z.string().nullable(),
+  houses: z.array(
+    z.object({
+      id: z.string().min(1),
+      ownerName: z.string(),
+      rt: z.string(),
+      gang: z.string(),
+      routeOrder: z.number().int().nullable(),
+    }),
+  ),
+})
+
+export const areaAssignmentHistorySchema = z.object({
+  id: z.string().min(1),
+  areaId: z.string().min(1),
+  collectorId: z.string().min(1),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+  changedBy: z.string().min(1),
+  createdAt: z.string(),
+  collector: z.object({
+    id: z.string().min(1),
+    fullName: z.string(),
+  }),
+  changedByUser: z.object({
+    id: z.string().min(1),
+    fullName: z.string(),
+  }),
+})
+
+export const createAreaSchema = z.object({
+  name: z.string().min(1).max(50),
+})
+
+export const updateAreaSchema = z.object({
+  name: z.string().min(1).max(50).optional(),
+  routeNotes: z.string().nullable().optional(),
+  isActive: z.boolean().optional(),
+})
+
+export const assignCollectorSchema = z.object({
+  collectorId: z.string().min(1),
+})
+
+export const saveRouteSchema = z.object({
+  orderedHouseIds: z.array(z.string().min(1)),
+  routeNotes: z.string().nullable().optional(),
+})
+
+export const scheduleAdjustmentSchema = z.object({
+  id: z.string().min(1),
+  scope: z.enum(['all', 'area']),
+  areaId: z.string().nullable(),
+  originalDate: z.string(),
+  newDate: z.string(),
+  reasonCategory: z.enum(['cuaca', 'libur', 'lainnya']),
+  reasonText: z.string(),
+  createdBy: z.string().min(1),
+  createdAt: z.string(),
+  cancelledAt: z.string().nullable(),
+  area: z
+    .object({
+      id: z.string().min(1),
+      name: z.string(),
+    })
+    .nullable(),
+  creator: z.object({
+    id: z.string().min(1),
+    fullName: z.string(),
+  }),
+})
+
 export type AdminHouse = z.infer<typeof adminHouseSchema>
 export type AdminCollector = z.infer<typeof collectorSchema>
 export type ImportPreview = z.infer<typeof importPreviewSchema>
 export type ImportPreviewRow = ImportPreview['rows'][number]
+export type Area = z.infer<typeof areaSchema>
+export type AreaRoute = z.infer<typeof areaRouteSchema>
+export type AreaAssignmentHistory = z.infer<typeof areaAssignmentHistorySchema>
+export type ScheduleAdjustment = z.infer<typeof scheduleAdjustmentSchema>
 
 export async function fetchAdminHouses(): Promise<readonly AdminHouse[]> {
   return cachedGet({ method: 'GET', url: '/admin/houses' }, adminHouseSchema.array())
@@ -119,4 +225,90 @@ export async function confirmHouseImport(
     importConfirmSchema,
   )
   return response
+}
+
+// Area API functions
+export async function fetchAreas(): Promise<readonly Area[]> {
+  return cachedGet({ method: 'GET', url: '/admin/areas' }, areaSchema.array())
+}
+
+export async function createArea(name: string): Promise<Area> {
+  const response = await request(
+    { method: 'POST', url: '/admin/areas', data: { name } },
+    areaSchema,
+  )
+  return response
+}
+
+export async function updateArea(
+  id: string,
+  data: z.infer<typeof updateAreaSchema>,
+): Promise<Area> {
+  const response = await request({ method: 'PATCH', url: `/admin/areas/${id}`, data }, areaSchema)
+  return response
+}
+
+export async function deleteArea(id: string): Promise<void> {
+  await request({ method: 'DELETE', url: `/admin/areas/${id}` })
+}
+
+export async function removeCollectorFromArea(areaId: string, collectorId: string): Promise<Area> {
+  return request(
+    { method: 'DELETE', url: `/admin/areas/${areaId}/collectors/${collectorId}` },
+    areaSchema,
+  )
+}
+
+export async function assignCollector(areaId: string, collectorId: string): Promise<Area> {
+  const response = await request(
+    { method: 'POST', url: `/admin/areas/${areaId}/assign-collector`, data: { collectorId } },
+    areaSchema,
+  )
+  return response
+}
+
+export async function fetchAreaRoute(areaId: string): Promise<AreaRoute> {
+  return cachedGet({ method: 'GET', url: `/admin/areas/${areaId}/route` }, areaRouteSchema)
+}
+
+export async function saveRoute(
+  areaId: string,
+  data: z.infer<typeof saveRouteSchema>,
+): Promise<{ success: boolean }> {
+  const response = await request(
+    { method: 'POST', url: `/admin/areas/${areaId}/route`, data },
+    z.object({ success: z.boolean() }),
+  )
+  return response
+}
+
+export async function fetchAreaAssignmentHistory(
+  areaId: string,
+): Promise<readonly AreaAssignmentHistory[]> {
+  return cachedGet(
+    { method: 'GET', url: `/admin/areas/${areaId}/history` },
+    areaAssignmentHistorySchema.array(),
+  )
+}
+
+export async function fetchScheduleAdjustments(): Promise<readonly ScheduleAdjustment[]> {
+  return cachedGet({ method: 'GET', url: '/admin/schedules' }, scheduleAdjustmentSchema.array())
+}
+
+export async function createScheduleAdjustment(data: {
+  scope: 'all' | 'area'
+  areaId?: string
+  originalDate: string
+  newDate: string
+  reasonCategory: 'cuaca' | 'libur' | 'lainnya'
+  reasonText: string
+}): Promise<ScheduleAdjustment> {
+  return request({ method: 'POST', url: '/admin/schedules', data }, scheduleAdjustmentSchema)
+}
+
+export async function cancelScheduleAdjustment(id: string): Promise<{ success: boolean }> {
+  return request(
+    { method: 'POST', url: `/admin/schedules/${id}/cancel` },
+    z.object({ success: z.boolean() }),
+  )
 }

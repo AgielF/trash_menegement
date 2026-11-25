@@ -19,10 +19,8 @@ export class HousesService {
     isAdmin = false,
   ) {
     const collectorId = isAdmin ? createHouseDto.collectorId : userId;
-    if (!collectorId) {
-      throw new BadRequestException('Petugas wajib dipilih untuk rumah baru');
-    }
-    if (isAdmin) await this.ensureApprovedCollector(collectorId);
+    // Rumah kosong diizinkan (belum ada petugas): dibiarkan menunggu RT di-assign petugas.
+    if (collectorId !== undefined) await this.ensureApprovedCollector(collectorId);
 
     const house = await this.prisma.house.create({
       data: {
@@ -34,6 +32,7 @@ export class HousesService {
         intervalDays: createHouseDto.intervalDays ?? 7,
         nextDueDate: new Date(createHouseDto.nextDueDate),
         collectorId,
+        ...(createHouseDto.areaId !== undefined ? { areaId: createHouseDto.areaId } : {}),
       },
     });
     return house;

@@ -14,7 +14,7 @@ export interface CreateHouseBody {
   addressNote?: string
   intervalDays: number
   nextDueDate: string
-  collectorId?: string
+  areaId?: string
 }
 
 /** POST /houses — collectors own their houses; admins assign an approved collector. */

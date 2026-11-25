@@ -13,6 +13,8 @@ export const pickupSkipSchema = z.object({
   recordId: z.string().min(1),
   skipDate: z.string(),
   reason: z.string(),
+  source: z.string().optional(),
+  adjustmentId: z.string().nullable().optional(),
 })
 
 export const todayHouseBriefSchema = z.object({
@@ -21,6 +23,7 @@ export const todayHouseBriefSchema = z.object({
   rt: z.string(),
   gang: z.string(),
   addressNote: z.string().nullable(),
+  routeOrder: z.number().int().nullable().optional(),
 })
 
 export const todayPickupSchema = z.object({
@@ -50,8 +53,18 @@ export const collectionSessionSchema = z.object({
 
 export const startDayResponseSchema = z.object({
   session: collectionSessionSchema,
-  houses: z.array(todayPickupSchema),
+  houses: z.array(todayPickupSchema).optional(),
+  records: z.array(todayPickupSchema).optional(),
+  adminAdjustmentRecords: z.array(todayPickupSchema).optional(),
 })
+
+export const todayHousesResponseSchema = z.union([
+  z.array(todayPickupSchema),
+  z.object({
+    records: z.array(todayPickupSchema),
+    adminAdjustmentRecords: z.array(todayPickupSchema).optional(),
+  }),
+])
 
 export const recordPickupResponseSchema = todayPickupSchema
 export const skipResponseSchema = pickupSkipSchema

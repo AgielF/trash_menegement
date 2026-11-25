@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '@/shared/api/http'
 import { useAuthStore } from '@/features/auth/store'
-import { fetchAdminCollectors, fetchAdminHouses, type AdminCollector } from '@/features/admin/api'
+import { fetchAdminHouses, fetchAreas, type Area } from '@/features/admin/api'
 import { getTodayWib, toWibDateString } from '@/shared/lib/date'
 import { createHouse, updateHouse } from './api'
 
@@ -12,7 +12,7 @@ export interface HouseFormValues {
   addressNote: string
   intervalDays: string
   nextDueDate: string
-  collectorId: string
+  areaId: string
 }
 
 const INITIAL_FORM: HouseFormValues = {
@@ -22,13 +22,16 @@ const INITIAL_FORM: HouseFormValues = {
   addressNote: '',
   intervalDays: '7',
   nextDueDate: toWibDateString(getTodayWib()),
-  collectorId: '',
+  areaId: '',
 }
 
-export function useCreateHouse(houseId?: string): {
+export function useCreateHouse(
+  houseId?: string,
+  areaId?: string,
+): {
   form: HouseFormValues
   update: <K extends keyof HouseFormValues>(key: K, value: HouseFormValues[K]) => void
-  collectors: readonly AdminCollector[]
+  areas: readonly Area[]
   isAdmin: boolean
   loading: boolean
   busy: boolean
@@ -38,7 +41,7 @@ export function useCreateHouse(houseId?: string): {
   const user = useAuthStore((state) => state.user)
   const isAdmin = user?.roles.includes('admin') === true
   const [form, setForm] = useState<HouseFormValues>(INITIAL_FORM)
-  const [collectors, setCollectors] = useState<readonly AdminCollector[]>([])
+  const [areas, setAreas] = useState<readonly Area[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -48,14 +51,24 @@ export function useCreateHouse(houseId?: string): {
     void (async () => {
       try {
         if (isAdmin) {
-          const collectorPromise = fetchAdminCollectors()
+          // Dropdown RT: muat daftar Area (Wilayah & Rute) untuk form Tambah Rumah
+          const areasData = await fetchAreas()
+          if (!cancelled.value) setAreas(areasData)
+
+          // Shortcut dari Atur Rute: pra-isi RT secara otomatis saat membuat rumah baru
+          if (houseId === undefined && areaId !== undefined) {
+            const area = areasData.find((item) => item.id === areaId)
+            if (area !== undefined) {
+              setForm((current) =>
+                current.areaId === '' && current.rt === ''
+                  ? { ...current, rt: area.name, areaId: area.id }
+                  : current,
+              )
+            }
+          }
+
           if (houseId !== undefined) {
-            const [availableCollectors, houses] = await Promise.all([
-              collectorPromise,
-              fetchAdminHouses(),
-            ])
-            if (cancelled.value) return
-            setCollectors(availableCollectors)
+            const houses = await fetchAdminHouses()
             const house = houses.find((item) => item.id === houseId)
             if (house === undefined) {
               setError('Rumah tidak ditemukan atau sudah dinonaktifkan.')
@@ -67,12 +80,9 @@ export function useCreateHouse(houseId?: string): {
                 addressNote: house.addressNote ?? '',
                 intervalDays: String(house.intervalDays),
                 nextDueDate: house.nextDueDate?.slice(0, 10) ?? '',
-                collectorId: house.collector.id,
+                areaId: house.areaId ?? '',
               })
             }
-          } else {
-            const availableCollectors = await collectorPromise
-            if (!cancelled.value) setCollectors(availableCollectors)
           }
         }
       } catch (caught: unknown) {
@@ -82,7 +92,7 @@ export function useCreateHouse(houseId?: string): {
               ? 'Gagal memuat data. Harap tunggu sebentar.'
               : caught instanceof ApiError
                 ? caught.message
-                : 'Gagal memuat data rumah atau petugas.',
+                : 'Gagal memuat data rumah.',
           )
         }
       } finally {
@@ -92,7 +102,7 @@ export function useCreateHouse(houseId?: string): {
     return () => {
       cancelled.value = true
     }
-  }, [houseId, isAdmin])
+  }, [areaId, houseId, isAdmin])
 
   function update<K extends keyof HouseFormValues>(key: K, value: HouseFormValues[K]): void {
     setForm((current) => ({ ...current, [key]: value }))
@@ -107,12 +117,6 @@ export function useCreateHouse(houseId?: string): {
       setBusy(false)
       return false
     }
-    if (isAdmin && form.collectorId === '') {
-      setError('Pilih petugas untuk rumah ini.')
-      setBusy(false)
-      return false
-    }
-
     try {
       const body = {
         ownerName: form.ownerName.trim(),
@@ -121,7 +125,7 @@ export function useCreateHouse(houseId?: string): {
         addressNote: form.addressNote.trim() || undefined,
         intervalDays,
         nextDueDate: form.nextDueDate,
-        ...(isAdmin ? { collectorId: form.collectorId } : {}),
+        ...(form.areaId !== '' ? { areaId: form.areaId } : {}),
       }
       if (houseId !== undefined) {
         await updateHouse(houseId, body)
@@ -137,5 +141,5 @@ export function useCreateHouse(houseId?: string): {
     }
   }
 
-  return { form, update, collectors, isAdmin, loading, busy, error, submit }
+  return { form, update, areas, isAdmin, loading, busy, error, submit }
 }

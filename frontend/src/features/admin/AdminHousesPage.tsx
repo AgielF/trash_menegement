@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '@/shared/api/http'
 import { Button } from '@/shared/components/ui/Button'
 import { Dialog } from '@/shared/components/ui/Dialog'
 import { CurvedHeader } from '@/shared/components/ui/CurvedHeader'
-import { fetchAdminHouses, type AdminHouse } from './api'
+import { fetchAdminHouses, fetchAreas, type AdminHouse, type Area } from './api'
 import { useNavigate } from 'react-router-dom'
 import { formatWibDateLabel } from '@/shared/lib/date'
 import { deleteHouse } from '@/features/houses/api'
@@ -19,13 +19,18 @@ export function AdminHousesPage(): React.ReactElement {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [selectedAreaId, setSelectedAreaId] = useState('')
+  const [areas, setAreas] = useState<readonly Area[]>([])
   const [busyHouseId, setBusyHouseId] = useState<string | null>(null)
   const [houseToDelete, setHouseToDelete] = useState<AdminHouse | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
-  useEffect(() => {
-    void fetchAdminHouses()
-      .then(setHouses)
+  const fetchHousesAndAreas = useCallback((): void => {
+    void Promise.all([fetchAdminHouses(), fetchAreas()])
+      .then(([housesData, areasData]) => {
+        setHouses(housesData)
+        setAreas(areasData)
+      })
       .catch((caught: unknown) => {
         setError(
           caught instanceof ApiError && caught.status === 429
@@ -38,7 +43,11 @@ export function AdminHousesPage(): React.ReactElement {
       .finally(() => {
         setLoading(false)
       })
-  }, [refreshVersion])
+  }, [])
+
+  useEffect(() => {
+    fetchHousesAndAreas()
+  }, [fetchHousesAndAreas, refreshVersion])
 
   async function confirmDeleteHouse(): Promise<void> {
     if (houseToDelete === null) return
@@ -55,6 +64,13 @@ export function AdminHousesPage(): React.ReactElement {
     }
   }
 
+  const filteredHouses =
+    selectedAreaId === '' ? houses : houses.filter((house) => house.areaId === selectedAreaId)
+
+  function houseActive(house: AdminHouse): boolean {
+    return house.isActive && house.deletedAt === null
+  }
+
   return (
     <div className="min-h-[calc(100dvh-3.5rem)] bg-surface pb-6">
       <CurvedHeader>
@@ -65,9 +81,26 @@ export function AdminHousesPage(): React.ReactElement {
 
       <section className="relative -mt-7 rounded-tl-[3rem] bg-surface px-4 pt-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs font-medium text-neutral-600">
-            {loading ? 'Memuat data…' : `${houses.length.toString()} rumah`}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-medium text-neutral-600">
+              {loading ? 'Memuat data…' : `${filteredHouses.length.toString()} rumah`}
+            </p>
+            <select
+              aria-label="Filter RT"
+              value={selectedAreaId}
+              onChange={(e) => {
+                setSelectedAreaId(e.target.value)
+              }}
+              className="h-9 rounded-xl border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 focus:border-brand focus:ring-2 focus:ring-brand/20"
+            >
+              <option value="">Semua RT</option>
+              {areas.map((area) => (
+                <option key={area.id} value={area.id}>
+                  {area.name}
+                </option>
+              ))}
+            </select>
+          </div>
           <Button
             label="+ Tambah Rumah"
             variant="pill-green"
@@ -85,100 +118,131 @@ export function AdminHousesPage(): React.ReactElement {
           <p className="py-8 text-center text-sm text-neutral-500" aria-busy="true">
             Memuat daftar rumah…
           </p>
-        ) : houses.length === 0 ? (
+        ) : filteredHouses.length === 0 ? (
           <div className="rounded-2xl bg-white p-5 text-center shadow-sm">
             <p className="text-sm text-neutral-600">Belum ada rumah terdaftar.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
-            <table className="w-full min-w-190 border-collapse text-left text-xs">
-              <thead className="bg-brand/10 text-neutral-700">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    Nama Pemilik
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    RT / Gang
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    Petugas
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    Tarif Pengambilan
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    Jatuh Tempo
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    Status
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-bold">
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {houses.map((house) => {
-                  const active = house.isActive && house.deletedAt === null
-                  return (
-                    <tr key={house.id} className="border-t border-neutral-100 align-top">
-                      <td className="px-4 py-3 font-semibold text-neutral-900">
-                        {house.ownerName}
-                      </td>
-                      <td className="px-4 py-3 text-neutral-700">
-                        <span className="block">RT {house.rt}</span>
-                        <span className="text-neutral-500">{house.gang}</span>
-                      </td>
-                      <td className="px-4 py-3 text-neutral-700">
-                        <span className="block font-medium">{house.collector.fullName}</span>
-                        <span className="text-neutral-500">{house.collector.email}</span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-neutral-700">
-                        Rp 5.000 / karung
-                      </td>
-                      <td className="px-4 py-3 text-neutral-700">
-                        <span className="block">{formatDate(house.nextDueDate)}</span>
-                        <span className="text-neutral-500">Setiap {house.intervalDays} hari</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex rounded-full px-3 py-1 font-bold ${
-                            active ? 'bg-brand/10 text-brand' : 'bg-neutral-100 text-neutral-500'
-                          }`}
-                        >
-                          {active ? 'Aktif' : 'Nonaktif'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigate(APP_PATHS.editHouse(house.id))
-                            }}
-                            className="rounded-full bg-brand/10 px-3 py-1.5 font-bold text-brand focus-visible:ring-2 focus-visible:ring-action disabled:opacity-50"
-                            disabled={busyHouseId === house.id}
+          <>
+            <div className="hidden overflow-x-auto rounded-2xl bg-white shadow-sm md:block">
+              <table className="w-full min-w-190 border-collapse text-left text-xs">
+                <thead className="bg-brand/10 text-neutral-700">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      Nama Pemilik
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      RT / Gang
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      Petugas
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      Tarif Pengambilan
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      Jatuh Tempo
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      Status
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-bold">
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredHouses.map((house) => {
+                    const active = houseActive(house)
+                    return (
+                      <tr key={house.id} className="border-t border-neutral-100 align-top">
+                        <td className="px-4 py-3 font-semibold text-neutral-900">
+                          {house.ownerName}
+                        </td>
+                        <td className="px-4 py-3 text-neutral-700">
+                          <span className="block">RT {house.rt}</span>
+                          <span className="text-neutral-500">{house.gang}</span>
+                        </td>
+                        <td className="px-4 py-3 text-neutral-700">
+                          <span className="block font-medium">
+                            {house.collector?.fullName ?? ''}
+                          </span>
+                          <span className="text-neutral-500">{house.collector?.email ?? ''}</span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-neutral-700">
+                          Rp 5.000 / karung
+                        </td>
+                        <td className="px-4 py-3 text-neutral-700">
+                          <span className="block">{formatDate(house.nextDueDate)}</span>
+                          <span className="text-neutral-500">Setiap {house.intervalDays} hari</span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-3 py-1 font-bold ${
+                              active ? 'bg-brand/10 text-brand' : 'bg-neutral-100 text-neutral-500'
+                            }`}
                           >
-                            Edit
-                          </button>
-                          <Button
-                            label="Hapus"
-                            variant="destructive"
-                            className="px-3 py-1.5 text-xs font-bold tracking-normal normal-case"
-                            disabled={busyHouseId === house.id}
-                            onClick={() => {
-                              setDeleteError(null)
-                              setHouseToDelete(house)
-                            }}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                            {active ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigate(APP_PATHS.editHouse(house.id))
+                              }}
+                              className="rounded-full bg-brand/10 px-3 py-1.5 font-bold text-brand focus-visible:ring-2 focus-visible:ring-action disabled:opacity-50"
+                              disabled={busyHouseId === house.id}
+                            >
+                              Edit
+                            </button>
+                            <Button
+                              label="Hapus"
+                              variant="destructive"
+                              className="px-3 py-1.5 text-xs font-bold tracking-normal normal-case"
+                              disabled={busyHouseId === house.id}
+                              onClick={() => {
+                                setDeleteError(null)
+                                setHouseToDelete(house)
+                              }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="md:hidden space-y-3">
+              {filteredHouses.map((house) => (
+                <div
+                  key={house.id}
+                  className="rounded-2xl bg-white p-4 shadow-sm border border-neutral-100"
+                >
+                  <p className="font-semibold text-neutral-900">{house.ownerName}</p>
+                  <p className="text-sm text-neutral-700">
+                    RT {house.rt} · {house.gang}
+                  </p>
+                  <p className="mt-2 text-sm text-neutral-600">
+                    Petugas: {house.collector?.fullName ?? ''}
+                  </p>
+                  <p className="text-sm text-neutral-700">Rp 5.000 / karung</p>
+                  <p className="text-sm text-neutral-700">{formatDate(house.nextDueDate)}</p>
+                  <span
+                    className={`inline-flex mt-2 rounded-full px-3 py-1 font-bold ${
+                      houseActive(house)
+                        ? 'bg-brand/10 text-brand'
+                        : 'bg-neutral-100 text-neutral-500'
+                    }`}
+                  >
+                    {houseActive(house) ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
 

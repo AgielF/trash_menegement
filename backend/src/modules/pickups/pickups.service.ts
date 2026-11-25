@@ -91,7 +91,7 @@ export class PickupsService {
 
     const housesToday = await this.getTodayHouses(collectorId);
 
-    return { session, houses: housesToday };
+    return { session, ...housesToday };
   }
 
   /**
@@ -225,8 +225,13 @@ export class PickupsService {
           pickedAt: { gte: start, lt: end },
         },
       }),
+      // Exclude records that have admin_adjustment skip for today from pending count
       this.prisma.pickupRecord.count({
-        where: { collectorId, pickupStatus: 'belum_diambil' },
+        where: {
+          collectorId,
+          pickupStatus: 'belum_diambil',
+          skips: { none: { skipDate: today, source: 'admin_adjustment' } },
+        },
       }),
       this.prisma.pickupRecord.aggregate({
         _sum: { bagsCount: true },
@@ -265,17 +270,18 @@ export class PickupsService {
    * F6 — Daftar rumah hari ini.
    *
    * Record terbuka (belum diambil, termasuk yang terbawa) ATAU record yang
-   * diambil hari ini (WIB). Diurutkan berdasarkan dueDate terlama di atas.
+   * diambil hari ini (WIB).
+   * Rumah yang ditunda admin (source=admin_adjustment) dikecualikan dari daftar aktif.
+   * Diurutkan berdasarkan route_order, rumah tanpa urutan di akhir.
    */
   async getTodayHouses(collectorId: string) {
     const today = getTodayWib();
     const startOfTodayWib = new Date(today.getTime() - WIB_OFFSET_MS); // 00:00 WIB dalam UTC
     const endOfTodayWib = new Date(startOfTodayWib.getTime() + DAY_MS); // 00:00 besok WIB
 
-    return this.prisma.pickupRecord.findMany({
+    const records = await this.prisma.pickupRecord.findMany({
       where: {
         collectorId,
-        // Soft delete: rumah yang dihapus tidak muncul lagi di daftar hari ini.
         house: { deletedAt: null },
         OR: [
           { pickupStatus: 'belum_diambil' },
@@ -284,6 +290,8 @@ export class PickupsService {
             pickedAt: { gte: startOfTodayWib, lt: endOfTodayWib },
           },
         ],
+        // Exclude records that have admin_adjustment skip for today
+        skips: { none: { skipDate: today, source: 'admin_adjustment' } },
       },
       include: {
         house: {
@@ -293,11 +301,43 @@ export class PickupsService {
             rt: true,
             gang: true,
             addressNote: true,
+            routeOrder: true,
           },
         },
         skips: { where: { skipDate: today } },
       },
-      orderBy: { dueDate: 'asc' },
+      orderBy: [
+        { house: { routeOrder: 'asc' } },
+        { dueDate: 'asc' },
+      ],
     });
+
+    // Also fetch admin adjustment info for banner display
+    const adminAdjustmentRecords = await this.prisma.pickupRecord.findMany({
+      where: {
+        collectorId,
+        house: { deletedAt: null },
+        pickupStatus: 'belum_diambil',
+        skips: { some: { skipDate: today, source: 'admin_adjustment' } },
+      },
+      include: {
+        house: {
+          select: {
+            id: true,
+            ownerName: true,
+            rt: true,
+            gang: true,
+            routeOrder: true,
+          },
+        },
+        skips: { where: { skipDate: today, source: 'admin_adjustment' } },
+      },
+      orderBy: [
+        { house: { routeOrder: 'asc' } },
+        { dueDate: 'asc' },
+      ],
+    });
+
+    return { records, adminAdjustmentRecords };
   }
 }

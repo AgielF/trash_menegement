@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import type { AdminCollector } from '@/features/admin/api'
+import type { Area } from '@/features/admin/api'
 import type { HouseFormValues } from '../useCreateHouse'
 import { FormField } from '@/shared/components/ui/FormField'
 import { SelectField } from '@/shared/components/ui/SelectField'
@@ -7,47 +7,22 @@ import { SelectField } from '@/shared/components/ui/SelectField'
 export interface HouseFormFieldsProps {
   form: HouseFormValues
   update: (key: keyof HouseFormValues, value: string) => void
-  collectors: readonly AdminCollector[]
-  isAdmin: boolean
+  areas: readonly Area[]
   loading: boolean
 }
 
 export function HouseFormFields({
   form,
   update,
-  collectors,
-  isAdmin,
+  areas,
   loading,
 }: HouseFormFieldsProps): ReactElement {
   return (
     <>
       {loading ? (
         <p className="text-center text-sm text-neutral-500" aria-busy="true">
-          Memuat data rumah dan petugas…
+          Memuat data rumah…
         </p>
-      ) : null}
-      {isAdmin ? (
-        <SelectField
-          label="Petugas (Collector)"
-          name="collectorId"
-          value={form.collectorId}
-          required
-          onChange={(value) => {
-            update('collectorId', value)
-          }}
-          error={
-            collectors.length === 0 && !loading
-              ? 'Belum ada petugas disetujui untuk dipilih.'
-              : null
-          }
-        >
-          <option value="">Pilih petugas</option>
-          {collectors.map((collector) => (
-            <option key={collector.id} value={collector.id}>
-              {collector.fullName} · {collector.email}
-            </option>
-          ))}
-        </SelectField>
       ) : null}
       <FormField
         label="Nama pemilik"
@@ -59,15 +34,38 @@ export function HouseFormFields({
         }}
       />
       <div className="grid grid-cols-2 gap-3">
-        <FormField
-          label="RT"
-          name="rt"
-          value={form.rt}
-          required
-          onChange={(value) => {
-            update('rt', value)
-          }}
-        />
+        {areas.length > 0 ? (
+          <SelectField
+            label="RT"
+            name="rt"
+            value={form.areaId}
+            required
+            onChange={(value) => {
+              update('areaId', value)
+              const area = areas.find((item) => item.id === value)
+              if (area !== undefined) {
+                update('rt', area.name)
+              }
+            }}
+          >
+            <option value="">Pilih RT</option>
+            {areas.map((area) => (
+              <option key={area.id} value={area.id}>
+                {area.name}
+              </option>
+            ))}
+          </SelectField>
+        ) : (
+          <FormField
+            label="RT"
+            name="rt"
+            value={form.rt}
+            required
+            onChange={(value) => {
+              update('rt', value)
+            }}
+          />
+        )}
         <FormField
           label="Gang"
           name="gang"

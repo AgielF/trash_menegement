@@ -2,21 +2,23 @@ import { useCreateHouse } from './useCreateHouse'
 import { Button } from '@/shared/components/ui/Button'
 import { CurvedHeader } from '@/shared/components/ui/CurvedHeader'
 import { useToast } from '@/shared/components/ui/toast-constants'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { APP_PATHS } from '@/config/routes'
 import { HouseFormFields } from './components/HouseFormFields'
 
 export function CreateHousePage({ houseId }: { houseId?: string }): React.ReactElement {
+  const [searchParams] = useSearchParams()
+  const areaIdFromRoute = searchParams.get('areaId') ?? undefined
   const {
     form,
     update,
-    collectors,
+    areas,
     isAdmin,
     error,
     busy,
     loading,
     submit: saveHouse,
-  } = useCreateHouse(houseId)
+  } = useCreateHouse(houseId, areaIdFromRoute)
   const { showToast } = useToast()
   const navigate = useNavigate()
 
@@ -50,13 +52,7 @@ export function CreateHousePage({ houseId }: { houseId?: string }): React.ReactE
         }}
         className="relative -mt-7 flex flex-col gap-4 rounded-tl-[3rem] bg-surface px-5 pt-6"
       >
-        <HouseFormFields
-          form={form}
-          update={update}
-          collectors={collectors}
-          isAdmin={isAdmin}
-          loading={loading}
-        />
+        <HouseFormFields form={form} update={update} areas={areas} loading={loading} />
         {error !== null ? (
           <p role="alert" className="text-sm text-status-kasbon">
             {error}

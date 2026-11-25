@@ -60,11 +60,13 @@ http.interceptors.response.use(undefined, (error: unknown) => {
   return Promise.reject(new ApiError(message, status, error.code ?? null))
 })
 
-/** Respons selalu divalidasi skema; ketidakcocokan kontrak langsung terdeteksi. */
+/** Respons divalidasi skema bila skema diberikan; tanpa skema mengembalikan data mentah. */
 export async function request<S extends z.ZodType>(
   config: AxiosRequestConfig,
   schema: S,
-): Promise<z.infer<S>> {
+): Promise<z.infer<S>>
+export async function request(config: AxiosRequestConfig): Promise<unknown>
+export async function request(config: AxiosRequestConfig, schema?: z.ZodType): Promise<unknown> {
   const response = await http.request<unknown>(config)
-  return schema.parse(response.data)
+  return schema === undefined ? response.data : schema.parse(response.data)
 }

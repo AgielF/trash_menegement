@@ -11,14 +11,19 @@ import {
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PickupsService } from './pickups.service';
+import { PrismaService } from '../../prisma/prisma.service';
 import { RecordPickupDto } from './dto/record-pickup.dto';
 import { SkipRecordDto } from './dto/skip-record.dto';
 import { StatsQueryDto } from './dto/stats-query.dto';
+import { getTodayWib } from '../../common/utils/wib-date.util';
 
 @UseGuards(JwtAuthGuard)
 @Controller('pickups')
 export class PickupsController {
-  constructor(private readonly pickupsService: PickupsService) {}
+  constructor(
+    private readonly pickupsService: PickupsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Post('start-day')
   startDay(@CurrentUser('id') collectorId: string) {
@@ -28,6 +33,35 @@ export class PickupsController {
   @Get('today')
   getTodayHouses(@CurrentUser('id') collectorId: string) {
     return this.pickupsService.getTodayHouses(collectorId);
+  }
+
+  @Get('today/admin-adjustments')
+  getAdminAdjustments(@CurrentUser('id') collectorId: string) {
+    const today = getTodayWib();
+    return this.prisma.pickupRecord.findMany({
+      where: {
+        collectorId,
+        house: { deletedAt: null },
+        pickupStatus: 'belum_diambil',
+        skips: { some: { skipDate: today, source: 'admin_adjustment' } },
+      },
+      include: {
+        house: {
+          select: {
+            id: true,
+            ownerName: true,
+            rt: true,
+            gang: true,
+            routeOrder: true,
+          },
+        },
+        skips: { where: { skipDate: today, source: 'admin_adjustment' } },
+      },
+      orderBy: [
+        { house: { routeOrder: 'asc' } },
+        { dueDate: 'asc' },
+      ],
+    });
   }
 
   @Get('stats')

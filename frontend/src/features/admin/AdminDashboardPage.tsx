@@ -153,6 +153,33 @@ export function AdminDashboardPage(): React.ReactElement {
             Catat belanja, setoran tunai, kelola kategori, dan lihat laporan kas.
           </p>
         </button>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              void navigate(APP_PATHS.adminAreas)
+            }}
+            className="rounded-2xl bg-white p-4 text-left shadow-sm transition hover:bg-white/80 focus-visible:ring-2 focus-visible:ring-action"
+          >
+            <h2 className="text-sm font-bold text-neutral-900">Wilayah &amp; Rute</h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              Kelola wilayah RT, tetapkan petugas, dan atur urutan rute penarikan.
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void navigate(APP_PATHS.adminSchedules)
+            }}
+            className="rounded-2xl bg-white p-4 text-left shadow-sm transition hover:bg-white/80 focus-visible:ring-2 focus-visible:ring-action"
+          >
+            <h2 className="text-sm font-bold text-neutral-900">Penundaan Jadwal</h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              Tunda jadwal penarikan karena cuaca buruk/libur dan batalkan penundaan.
+            </p>
+          </button>
+        </div>
       </section>
     </div>
   )

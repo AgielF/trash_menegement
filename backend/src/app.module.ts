@@ -15,6 +15,8 @@ import { ImportModule } from './modules/import/import.module';
 import { ExpensesModule } from './modules/expenses/expenses.module';
 import { CashHandoversModule } from './modules/cash-handovers/cash-handovers.module';
 import { ReportsModule } from './modules/reports/reports.module';
+import { AreasModule } from './modules/areas/areas.module';
+import { SchedulesModule } from './modules/schedules/schedules.module';
 
 @Module({
   imports: [
@@ -38,6 +40,8 @@ import { ReportsModule } from './modules/reports/reports.module';
     ExpensesModule,
     CashHandoversModule,
     ReportsModule,
+    AreasModule,
+    SchedulesModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],

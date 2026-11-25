@@ -4,7 +4,12 @@ import { db, type PickupRow } from '@/shared/db/db'
 import { enqueueOutbox } from '@/features/sync/service'
 import { newId } from '@/shared/lib/id'
 import { getTodayWib, toWibDateString } from '@/shared/lib/date'
-import { startDayResponseSchema, statsResponseSchema, todayPickupSchema } from './schemas'
+import {
+  startDayResponseSchema,
+  statsResponseSchema,
+  todayHousesResponseSchema,
+  todayPickupSchema,
+} from './schemas'
 import type { StartDayResponse, StatsRange, StatsResponse, TodayPickup } from './schemas'
 
 export const PICKUP_FEE_PER_SACK = 5000
@@ -28,7 +33,8 @@ export async function startDayOnline(): Promise<StartDayResponse> {
     { method: 'POST', url: '/pickups/start-day' },
     startDayResponseSchema,
   )
-  await cacheTodayRows(response.houses)
+  const rows = response.records ?? response.houses ?? []
+  await cacheTodayRows(rows)
   await db.sessions.put({
     collectorId: response.session.collectorId,
     sessionDate: response.session.sessionDate,
@@ -42,7 +48,12 @@ export async function startDayOnline(): Promise<StartDayResponse> {
 
 /** GET /pickups/today — kontrak resmi, lewat cache TTL + dedupe (anti-429). */
 export async function fetchToday(): Promise<readonly TodayPickup[]> {
-  return cachedGet({ method: 'GET', url: '/pickups/today' }, todayPickupSchema.array())
+  const result = await cachedGet(
+    { method: 'GET', url: '/pickups/today' },
+    todayHousesResponseSchema,
+  )
+  if (Array.isArray(result)) return result
+  return result.records
 }
 
 /** GET /pickups/stats?range=... — sumber utama kartu Beranda, lewat cache. */
@@ -105,11 +116,22 @@ export async function listTodayFromDb(): Promise<PickupRow[]> {
   // so comparing it with a date-only YYYY-MM-DD excludes same-day records lexically.
   const endOfToday = `${today}T23:59:59.999Z`
   const rows = await db.pickups.where('dueDate').belowOrEqual(endOfToday).toArray()
-  return rows.filter(
+  const activeRows = rows.filter(
     (row) =>
-      row.pickupStatus === 'belum_diambil' ||
-      (row.pickedAt !== null && toWibDateString(new Date(row.pickedAt)) === today),
+      (row.pickupStatus === 'belum_diambil' ||
+        (row.pickedAt !== null && toWibDateString(new Date(row.pickedAt)) === today)) &&
+      !row.skips.some(
+        (skip) =>
+          skip.skipDate === today &&
+          (skip.source === 'admin_adjustment' || skip.reason.startsWith('Ditunda admin:')),
+      ),
   )
+  return activeRows.sort((a, b) => {
+    const orderA = a.house.routeOrder ?? Number.MAX_SAFE_INTEGER
+    const orderB = b.house.routeOrder ?? Number.MAX_SAFE_INTEGER
+    if (orderA !== orderB) return orderA - orderB
+    return a.dueDate.localeCompare(b.dueDate)
+  })
 }
 
 /** Record pengambilan dengan aksi pickup/skip yang belum tersinkron ke server. */
@@ -137,6 +159,7 @@ export interface BerandaSnapshot {
   bagsToday: number
   moneyToday: number
   skippedToday: number
+  adminAdjustedToday: number
 }
 
 export async function gatherBeranda(): Promise<BerandaSnapshot> {
@@ -155,6 +178,14 @@ export async function gatherBeranda(): Promise<BerandaSnapshot> {
     }
     if (row.pickupStatus === 'belum_diambil') remaining += 1
   }
+  const allPickups = await db.pickups.toArray()
+  const adminAdjustedToday = allPickups.filter((row) =>
+    row.skips.some(
+      (skip) =>
+        skip.skipDate === today &&
+        (skip.source === 'admin_adjustment' || skip.reason.startsWith('Ditunda admin:')),
+    ),
+  ).length
   // Kartu Uang: pembayaran aktif dengan paidAt hari WIB — dari Dexie (offline-first).
   const payments = await db.payments.toArray()
   const moneyToday = payments
@@ -162,5 +193,13 @@ export async function gatherBeranda(): Promise<BerandaSnapshot> {
       (payment) => payment.voidedAt === null && toWibDateString(new Date(payment.paidAt)) === today,
     )
     .reduce((total, payment) => total + payment.amount, 0)
-  return { pickedToday, remaining, bagsToday, moneyToday, skippedToday }
+  return { pickedToday, remaining, bagsToday, moneyToday, skippedToday, adminAdjustedToday }
+}
+
+/** Fetch admin adjustments for today — for banner display. */
+export async function fetchAdminAdjustments(): Promise<readonly TodayPickup[]> {
+  return cachedGet(
+    { method: 'GET', url: '/pickups/today/admin-adjustments' },
+    todayPickupSchema.array(),
+  )
 }

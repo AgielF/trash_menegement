@@ -4,15 +4,17 @@ import { ApiError } from '@/shared/api/http'
 import {
   cacheTodayRows,
   fetchToday,
+  fetchAdminAdjustments,
   listPendingPickupIds,
   listTodayFromDb,
   recordPickup as savePickup,
   skipPickup as saveSkip,
 } from './service'
 
-export function useHouseList(): {
+export interface UseHouseListResult {
   rows: readonly PickupRow[]
   filtered: readonly PickupRow[]
+  adminAdjustments: readonly PickupRow[]
   pendingRecordIds: ReadonlySet<string>
   query: string
   setQuery: (query: string) => void
@@ -21,8 +23,11 @@ export function useHouseList(): {
   refresh: () => Promise<void>
   recordPickup: typeof savePickup
   skipPickup: typeof saveSkip
-} {
+}
+
+export function useHouseList(): UseHouseListResult {
   const [rows, setRows] = useState<PickupRow[]>([])
+  const [adminAdjustments, setAdminAdjustments] = useState<PickupRow[]>([])
   const [pendingRecordIds, setPendingRecordIds] = useState<ReadonlySet<string>>(() => new Set())
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -38,9 +43,14 @@ export function useHouseList(): {
       } catch (error) {
         if (!cancelled.value) setOffline(!(error instanceof ApiError && error.status !== null))
       }
-      const [todayRows, pendingIds] = await Promise.all([listTodayFromDb(), listPendingPickupIds()])
+      const [todayRows, pendingIds, adminAdj] = await Promise.all([
+        listTodayFromDb(),
+        listPendingPickupIds(),
+        fetchAdminAdjustments().catch(() => [] as readonly PickupRow[]),
+      ])
       if (cancelled.value) return
       setRows(todayRows)
+      setAdminAdjustments(adminAdj as PickupRow[])
       setPendingRecordIds(pendingIds)
       setLoading(false)
     })()
@@ -50,8 +60,13 @@ export function useHouseList(): {
   }, [])
 
   async function refresh(): Promise<void> {
-    const [todayRows, pendingIds] = await Promise.all([listTodayFromDb(), listPendingPickupIds()])
+    const [todayRows, pendingIds, adminAdj] = await Promise.all([
+      listTodayFromDb(),
+      listPendingPickupIds(),
+      fetchAdminAdjustments().catch(() => [] as readonly PickupRow[]),
+    ])
     setRows(todayRows)
+    setAdminAdjustments(adminAdj as PickupRow[])
     setPendingRecordIds(pendingIds)
   }
 
@@ -69,6 +84,7 @@ export function useHouseList(): {
   return {
     rows,
     filtered,
+    adminAdjustments,
     pendingRecordIds,
     query,
     setQuery,

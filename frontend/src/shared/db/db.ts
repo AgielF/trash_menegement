@@ -25,6 +25,8 @@ export interface SkipRow {
   id: string
   skipDate: string
   reason: string
+  source?: string
+  adjustmentId?: string | null
 }
 
 export interface PickupRow {
@@ -37,7 +39,14 @@ export interface PickupRow {
   bagsCount: number | null
   feeAmount: number
   paymentStatus: 'belum_bayar' | 'sebagian' | 'lunas'
-  house: { id: string; ownerName: string; rt: string; gang: string; addressNote: string | null }
+  house: {
+    id: string
+    ownerName: string
+    rt: string
+    gang: string
+    addressNote: string | null
+    routeOrder?: number | null
+  }
   skips: SkipRow[]
   updatedAt: string
 }

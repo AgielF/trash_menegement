@@ -42,6 +42,10 @@ model User {
   cashHandoversMade     CashHandover[] @relation("HandoverCollector")
   cashHandoversVoided   CashHandover[] @relation("HandoverVoider")
   paymentsVerified      Payment[]       @relation("PaymentVerifier")
+  areas         AreaCollector[]   @relation("UserAreas")
+  areaAssignmentHistory AreaAssignmentHistory[] @relation("AreaCollectorHistory")
+  areaChangedByHistory AreaAssignmentHistory[] @relation("AreaChangedByHistory")
+  scheduleAdjustments ScheduleAdjustment[] @relation("ScheduleAdjustmentCreator")
 
   @@map("users")
 }
@@ -62,7 +66,9 @@ model House {
   rt            String
   gang          String
   addressNote   String?   @map("address_note")
-  collectorId   String    @map("collector_id")
+  collectorId   String?   @map("collector_id")
+  areaId        String?   @map("area_id")
+  routeOrder    Int?      @map("route_order")
   /// Deprecated: retained for legacy imports only. Pickup billing is per sack.
   defaultFee    Int       @default(5000) @map("default_fee")
   nextDueDate   DateTime? @map("next_due_date") @db.Date
@@ -73,13 +79,15 @@ model House {
   updatedAt     DateTime  @updatedAt @map("updated_at")
   deletedAt     DateTime? @map("deleted_at")
 
-  collector    User              @relation("CollectorHouses", fields: [collectorId], references: [id], onDelete: Restrict)
+  collector    User?             @relation("CollectorHouses", fields: [collectorId], references: [id], onDelete: Restrict)
+  area         Area?             @relation(fields: [areaId], references: [id], onDelete: SetNull)
   importBatch  ImportBatch?      @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
   pickups      PickupRecord[]
   feeHistories HouseFeeHistory[]
 
   @@index([collectorId, isActive])
   @@index([collectorId, nextDueDate])
+  @@index([areaId])
   @@map("houses")
 }
 
@@ -124,14 +132,17 @@ model PickupRecord {
 }
 
 model PickupSkip {
-  id        String   @id @default(uuid())
-  recordId  String   @map("record_id")
-  skipDate  DateTime @map("skip_date") @db.Date
-  reason    String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(uuid())
+  recordId       String   @map("record_id")
+  skipDate       DateTime @map("skip_date") @db.Date
+  reason         String
+  source         String   @default("petugas") @map("source") // petugas, admin_adjustment
+  adjustmentId   String?  @map("adjustment_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
-  record PickupRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  record      PickupRecord        @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  adjustment  ScheduleAdjustment? @relation(fields: [adjustmentId], references: [id], onDelete: SetNull)
 
   @@unique([recordId, skipDate])
   @@map("pickup_skips")
@@ -290,4 +301,72 @@ model CashHandover {
   @@index([collectorId, handedOverAt])
   @@index([voidedAt])
   @@map("cash_handovers")
+}
+
+model AreaCollector {
+  id          String   @id @default(uuid())
+  areaId      String   @map("area_id")
+  collectorId String   @map("collector_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  area     Area @relation("UserAreas", fields: [areaId], references: [id], onDelete: Cascade)
+  collector User @relation("UserAreas", fields: [collectorId], references: [id], onDelete: Cascade)
+
+  @@unique([areaId, collectorId])
+  @@index([areaId])
+  @@index([collectorId])
+  @@map("area_collectors")
+}
+
+model Area {
+  id            String    @id @default(uuid())
+  name          String    @unique
+  routeNotes    String?   @map("route_notes")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  collectors        AreaCollector[]   @relation("UserAreas")
+  houses            House[]
+  assignmentHistory AreaAssignmentHistory[]
+  adjustments       ScheduleAdjustment[]
+
+  @@map("areas")
+}
+
+model AreaAssignmentHistory {
+  id          String    @id @default(uuid())
+  areaId      String    @map("area_id")
+  collectorId String    @map("collector_id")
+  startedAt   DateTime  @map("started_at")
+  endedAt     DateTime? @map("ended_at")
+  changedBy   String    @map("changed_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  area      Area  @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  collector User  @relation("AreaCollectorHistory", fields: [collectorId], references: [id], onDelete: Restrict)
+  changedByUser User @relation("AreaChangedByHistory", fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@index([areaId, startedAt])
+  @@map("area_assignment_history")
+}
+
+model ScheduleAdjustment {
+  id               String    @id @default(uuid())
+  scope            String    // "all", "area"
+  areaId           String?   @map("area_id")
+  originalDate     DateTime  @map("original_date") @db.Date
+  newDate          DateTime  @map("new_date") @db.Date
+  reasonCategory   String    @map("reason_category") // cuaca, libur, lainnya
+  reasonText       String    @map("reason_text")
+  createdBy        String    @map("created_by")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  cancelledAt      DateTime? @map("cancelled_at")
+
+  area             Area?               @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  creator          User                @relation("ScheduleAdjustmentCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  skips            PickupSkip[]
+
+  @@index([originalDate, scope, areaId])
+  @@map("schedule_adjustments")
 }

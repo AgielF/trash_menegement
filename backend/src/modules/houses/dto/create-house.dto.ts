@@ -42,4 +42,8 @@ export class CreateHouseDto {
   @IsUUID()
   @IsOptional()
   collectorId?: string;
+
+  @IsUUID()
+  @IsOptional()
+  areaId?: string;
 }

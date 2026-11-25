@@ -5,8 +5,10 @@ import moneyIcon from '@/assets/images/icon-money-footerbar.png'
 import peopleIcon from '@/assets/images/icon-profile-footerbar.png'
 import {
   Building2,
+  CalendarClock,
   CircleDollarSign,
   LayoutDashboard,
+  MapPin,
   Settings,
   type LucideIcon,
 } from 'lucide-react'
@@ -17,6 +19,9 @@ import { AdminPendingPage } from '@/features/admin/AdminPendingPage'
 import { AdminSettingsPage } from '@/features/admin/AdminSettingsPage'
 import { AdminFinancePage } from '@/features/admin/AdminFinancePage'
 import { ImportPage } from '@/features/admin/ImportPage'
+import { AdminAreasPage } from '@/features/admin/AdminAreasPage'
+import { AdminAreaRoutePage } from '@/features/admin/AdminAreaRoutePage'
+import { AdminSchedulesPage } from '@/features/admin/AdminSchedulesPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
 import { KasbonDetailPage } from '@/features/payment/KasbonDetailPage'
@@ -48,6 +53,10 @@ export const APP_PATHS = {
   adminSettings: '/admin/settings',
   adminFinance: '/admin/finance',
   adminImport: '/admin/import',
+  adminAreas: '/admin/areas',
+  adminAreaRoute: (areaId: string): string => `/admin/areas/${areaId}/route`,
+  adminAreaRoutePattern: '/admin/areas/:areaId/route',
+  adminSchedules: '/admin/schedules',
 } as const
 
 export interface AppRoute {
@@ -205,6 +214,35 @@ export const APP_ROUTES: readonly AppRoute[] = [
     requiredRole: 'admin',
     parentPath: APP_PATHS.adminSettings,
     showInNav: false,
+  },
+  {
+    path: APP_PATHS.adminAreas,
+    element: createElement(AdminAreasPage),
+    requiredRole: 'admin',
+    parentPath: APP_PATHS.admin,
+    showInNav: true,
+    navLabel: 'Wilayah & Rute',
+    navIcon: MapPin,
+    navRoles: ['admin'],
+    navOrder: 5,
+  },
+  {
+    path: APP_PATHS.adminAreaRoutePattern,
+    element: createElement(AdminAreaRoutePage),
+    requiredRole: 'admin',
+    parentPath: APP_PATHS.adminAreas,
+    showInNav: false,
+  },
+  {
+    path: APP_PATHS.adminSchedules,
+    element: createElement(AdminSchedulesPage),
+    requiredRole: 'admin',
+    parentPath: APP_PATHS.admin,
+    showInNav: true,
+    navLabel: 'Penundaan Jadwal',
+    navIcon: CalendarClock,
+    navRoles: ['admin'],
+    navOrder: 6,
   },
   {
     path: '*',

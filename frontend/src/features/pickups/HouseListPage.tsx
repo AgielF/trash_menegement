@@ -15,6 +15,9 @@ import { SkipModal } from './components/SkipModal'
  * F6/F7/F8 — Daftar Rumah petugas:
  * - Data: GET /pickups/today (kontrak resmi) dipakai
  *   saat daring; respons di-cache ke Dexie. Saat offline → dibaca dari Dexie.
+ * - Urutan rute: data rumah diurutkan berdasarkan `routeOrder` dari backend.
+ * - Banner penundaan: jika ada rumah yang ditunda admin hari ini, tampilkan banner peringatan.
+ * - Filter progres: rumah yang ditunda admin dikecualikan dari daftar aktif.
  * - Kartu: warna status dari config/status.ts (abu/hijau/merah/kuning/koral).
  * - F7: klik kartu → dialog isi jumlah karung → PATCH /pickups/:id/pickup.
  * - F8: tombol Skip pada kartu belum diambil → dialog alasan wajib →
@@ -26,6 +29,7 @@ export function HouseListPage(): React.ReactElement {
   const canAddHouse = user?.roles.includes('admin') === true
   const {
     filtered,
+    adminAdjustments,
     pendingRecordIds,
     query,
     setQuery,
@@ -39,12 +43,16 @@ export function HouseListPage(): React.ReactElement {
   const [skipRecord, setSkipRecord] = useState<PickupRow | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
 
+  const today = todayKey()
+  const firstAdjustmentSkip = adminAdjustments[0]?.skips.find((s) => s.skipDate === today)
+  const delayReason = firstAdjustmentSkip?.reason.replace(/^Ditunda admin:\s*/, '') ?? ''
+
   return (
     <div className="relative min-h-[calc(100dvh-3.5rem)] bg-surface">
       <header className="rounded-b-3xl bg-brand px-5 pt-3 pb-4">
         <div className="flex items-center justify-between">
           <BackButton />
-          <span className="text-[9px] font-bold tracking-wide text-white">BERSHIKU</span>
+          <span className="text-[9px] font-bold tracking-wide text-white">BERSIHKU</span>
         </div>
         <SearchField
           value={query}
@@ -69,6 +77,31 @@ export function HouseListPage(): React.ReactElement {
             </button>
           </div>
         ) : null}
+
+        {/* Banner Penundaan Jadwal */}
+        {adminAdjustments.length > 0 ? (
+          <div
+            role="status"
+            className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900 shadow-sm"
+          >
+            <div className="flex items-start gap-2.5">
+              <span className="text-base" aria-hidden="true">
+                ⚠️
+              </span>
+              <div className="flex-1">
+                <p className="text-xs font-bold text-amber-900">
+                  Pengambilan ditunda hari ini:{' '}
+                  {delayReason !== '' ? delayReason : 'Penundaan jadwal oleh admin'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-amber-700">
+                  {adminAdjustments.length.toString()} rumah ditunda dan tidak dihitung dalam target
+                  hari ini.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {offline ? (
           <p
             role="status"
@@ -77,6 +110,7 @@ export function HouseListPage(): React.ReactElement {
             Offline — perubahan tersimpan lokal, menunggu sinkron
           </p>
         ) : null}
+
         {loading ? (
           <p className="text-center text-xs text-neutral-500" aria-busy="true">
             Memuat…
@@ -87,7 +121,7 @@ export function HouseListPage(): React.ReactElement {
           </p>
         ) : (
           filtered.map((row) => {
-            const skippedToday = row.skips.some((skip) => skip.skipDate === todayKey())
+            const skippedToday = row.skips.some((skip) => skip.skipDate === today)
             return (
               <div key={row.id} className="relative">
                 <button
@@ -109,6 +143,7 @@ export function HouseListPage(): React.ReactElement {
                       paymentStatus: row.paymentStatus,
                       skippedToday,
                       pendingSync: pendingRecordIds.has(row.id),
+                      routeOrder: row.house.routeOrder,
                     }}
                   />
                 </button>
