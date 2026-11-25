@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -26,7 +34,10 @@ export class ExpensesController {
   }
 
   @Patch('categories/:id')
-  updateCategory(@Param('id') id: string, @Body() dto: UpdateExpenseCategoryDto) {
+  updateCategory(
+    @Param('id') id: string,
+    @Body() dto: UpdateExpenseCategoryDto,
+  ) {
     return this.expensesService.updateCategory(id, dto);
   }
 
@@ -36,7 +47,10 @@ export class ExpensesController {
   }
 
   @Post()
-  createExpense(@Body() dto: CreateExpenseDto, @CurrentUser('id') adminId: string) {
+  createExpense(
+    @Body() dto: CreateExpenseDto,
+    @CurrentUser('id') adminId: string,
+  ) {
     return this.expensesService.createExpense(dto, adminId);
   }
 

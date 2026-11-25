@@ -40,6 +40,11 @@ export class AdminService {
       where: { deletedAt: null },
       include: {
         collector: { select: { id: true, fullName: true, email: true } },
+        area: {
+          include: {
+            collectors: { include: { collector: true } },
+          },
+        },
       },
       orderBy: [{ rt: 'asc' }, { gang: 'asc' }, { ownerName: 'asc' }],
     });

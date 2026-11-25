@@ -48,15 +48,27 @@ http.interceptors.response.use(undefined, (error: unknown) => {
   const status = error.response?.status ?? null
   if (status === 401 && !hooks.isAuthRequest(error.config?.url ?? '')) hooks.onUnauthorized()
   const data: unknown = error.response?.data
-  const message =
+  const hasBackendMessage =
     typeof data === 'object' &&
     data !== null &&
     'message' in data &&
     typeof data.message === 'string'
-      ? data.message
-      : status === null
-        ? 'Tidak dapat terhubung ke server.'
-        : 'Permintaan gagal.'
+  const backendMessage = hasBackendMessage ? String(data.message) : null
+  const fallbackMessage =
+    status === null
+      ? 'Tidak dapat terhubung ke server. Harap periksa koneksi internet.'
+      : status === 401
+        ? 'Sesi login telah berakhir. Harap login ulang.'
+        : status === 403
+          ? 'Anda tidak memiliki izin untuk mengakses ini.'
+          : status === 404
+            ? 'Data tidak ditemukan.'
+            : status === 429
+              ? 'Terlalu banyak permintaan. Coba lagi beberapa saat.'
+              : status >= 500
+                ? 'Terjadi kesalahan pada server. Coba lagi nanti.'
+                : 'Terjadi kesalahan saat mengirim permintaan.'
+  const message = backendMessage ?? fallbackMessage
   return Promise.reject(new ApiError(message, status, error.code ?? null))
 })
 

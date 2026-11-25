@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -19,7 +27,10 @@ export class CashHandoversController {
   }
 
   @Post()
-  create(@Body() dto: CreateCashHandoverDto, @CurrentUser('id') adminId: string) {
+  create(
+    @Body() dto: CreateCashHandoverDto,
+    @CurrentUser('id') adminId: string,
+  ) {
     return this.cashHandoversService.create(dto, adminId);
   }
 

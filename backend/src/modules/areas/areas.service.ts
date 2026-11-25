@@ -2,7 +2,6 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  ForbiddenException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -37,7 +36,9 @@ export class AreasService {
   }
 
   async createArea(dto: CreateAreaDto) {
-    const existing = await this.prisma.area.findUnique({ where: { name: dto.name } });
+    const existing = await this.prisma.area.findUnique({
+      where: { name: dto.name },
+    });
     if (existing) {
       throw new BadRequestException('Nama wilayah sudah digunakan');
     }
@@ -53,7 +54,9 @@ export class AreasService {
       throw new NotFoundException('Wilayah tidak ditemukan');
     }
     if (dto.name && dto.name !== area.name) {
-      const existing = await this.prisma.area.findUnique({ where: { name: dto.name } });
+      const existing = await this.prisma.area.findUnique({
+        where: { name: dto.name },
+      });
       if (existing) {
         throw new BadRequestException('Nama wilayah sudah digunakan');
       }
@@ -70,15 +73,34 @@ export class AreasService {
   }
 
   async removeArea(id: string) {
-    const housesCount = await this.prisma.house.count({ where: { areaId: id } });
-    if (housesCount > 0) {
-      throw new BadRequestException('Wilayah tidak bisa dihapus karena masih memiliki rumah');
-    }
-    await this.prisma.areaCollector.deleteMany({ where: { areaId: id } });
-    return this.prisma.area.delete({ where: { id } });
+    return this.prisma.$transaction(async (tx) => {
+      const housesCount = await tx.house.count({
+        where: { areaId: id, deletedAt: null },
+      });
+      if (housesCount > 0) {
+        throw new BadRequestException(
+          'Wilayah tidak bisa dihapus karena masih memiliki rumah',
+        );
+      }
+
+      // Rumah terhapus tetap menyimpan riwayat pickup/pembayaran, jadi hanya
+      // lepaskan relasi wilayahnya sebelum menghapus wilayah.
+      await tx.house.updateMany({
+        where: { areaId: id, deletedAt: { not: null } },
+        data: { areaId: null },
+      });
+      // AreaAssignmentHistory.area adalah onDelete: Restrict.
+      await tx.areaAssignmentHistory.deleteMany({ where: { areaId: id } });
+      await tx.areaCollector.deleteMany({ where: { areaId: id } });
+      return tx.area.delete({ where: { id } });
+    });
   }
 
-  async assignCollector(areaId: string, dto: AssignCollectorDto, adminId: string) {
+  async assignCollector(
+    areaId: string,
+    dto: AssignCollectorDto,
+    adminId: string,
+  ) {
     const area = await this.prisma.area.findUnique({
       where: { id: areaId },
       include: { collectors: true },
@@ -92,14 +114,33 @@ export class AreasService {
       include: { roles: { include: { role: true } } },
     });
     if (!collector || collector.status !== 'approved') {
-      throw new BadRequestException('Petugas tidak ditemukan atau belum disetujui');
+      throw new BadRequestException(
+        'Petugas tidak ditemukan atau belum disetujui',
+      );
     }
     if (!collector.roles.some((ur) => ur.role.name === 'collector')) {
       throw new BadRequestException('User tersebut bukan petugas (collector)');
     }
 
-    // Multi-Collector: 1 RT dapat ditugaskan ke banyak petugas, jadi tidak ada
-    // batasan kolektor lain sebelumnya (check "sudah memegang wilayah" dihapus).
+    // Validasi data hubungan sebelum upsert (mencegah P2003 dengan pesan rinci)
+    const areaExists = await this.prisma.area.findUnique({
+      where: { id: areaId },
+    });
+    const collectorExists = await this.prisma.user.findUnique({
+      where: { id: dto.collectorId },
+    });
+    if (!areaExists) {
+      throw new BadRequestException(
+        'Wilayah tidak ditemukan (tidak dapat di-assign petugas)',
+      );
+    }
+    if (!collectorExists) {
+      throw new BadRequestException(
+        'Petugas tidak ditemukan (tidak dapat di-assign)',
+      );
+    }
+
+    // Multi-Collector: 1 RT dapat ditugaskan ke banyak petugas.
 
     return this.prisma.$transaction(async (tx) => {
       // Close previous assignment history if any (area memiliki petugas sebelumnya)
@@ -147,10 +188,47 @@ export class AreasService {
   }
 
   async removeCollector(areaId: string, collectorId: string) {
-    await this.prisma.areaCollector.deleteMany({ where: { areaId, collectorId } });
-    return this.prisma.area.findUniqueOrThrow({
-      where: { id: areaId },
-      include: areaInclude,
+    return this.prisma.$transaction(async (tx) => {
+      // Get remaining collectors in this area after removal
+      const area = await tx.area.findUnique({
+        where: { id: areaId },
+        include: { collectors: { include: { collector: true } } },
+      });
+      if (!area) {
+        throw new NotFoundException('Wilayah tidak ditemukan');
+      }
+
+      // Find another collector in the area to reassign houses to
+      const remainingCollectors = area.collectors
+        .filter((ac) => ac.collectorId !== collectorId)
+        .map((ac) => ac.collector);
+      const fallbackCollector =
+        remainingCollectors.length > 0 ? remainingCollectors[0] : null;
+
+      // Remove the collector from area
+      await tx.areaCollector.deleteMany({
+        where: { areaId, collectorId },
+      });
+
+      // Reassign houses that had this collector to the fallback collector (or null)
+      await tx.house.updateMany({
+        where: { areaId, collectorId, deletedAt: null },
+        data: { collectorId: fallbackCollector?.id ?? undefined },
+      });
+
+      // Update open pickup records for those houses
+      await tx.pickupRecord.updateMany({
+        where: {
+          house: { areaId, collectorId },
+          pickupStatus: 'belum_diambil',
+        },
+        data: { collectorId: fallbackCollector?.id ?? undefined },
+      });
+
+      return tx.area.findUniqueOrThrow({
+        where: { id: areaId },
+        include: areaInclude,
+      });
     });
   }
 
@@ -201,7 +279,13 @@ export class AreasService {
       include: {
         houses: {
           where: { deletedAt: null, isActive: true },
-          select: { id: true, ownerName: true, rt: true, gang: true, routeOrder: true },
+          select: {
+            id: true,
+            ownerName: true,
+            rt: true,
+            gang: true,
+            routeOrder: true,
+          },
           orderBy: { routeOrder: 'asc' },
         },
       },

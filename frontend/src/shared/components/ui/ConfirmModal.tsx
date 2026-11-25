@@ -46,7 +46,7 @@ export function ConfirmModal({
         onClick={() => {
           onCancel()
         }}
-        className="absolute inset-0 h-full w-full cursor-default border-none bg-transparent"
+        className="absolute inset-0 h-full w-full cursor-default border-none bg-transparent pointer-events-none"
       />
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
         <h3 className="text-base font-bold text-neutral-900">{title}</h3>

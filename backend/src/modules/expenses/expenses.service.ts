@@ -26,8 +26,11 @@ export class ExpensesService {
   }
 
   async updateCategory(id: string, dto: UpdateExpenseCategoryDto) {
-    const category = await this.prisma.expenseCategory.findUnique({ where: { id } });
-    if (!category) throw new NotFoundException('Kategori pengeluaran tidak ditemukan');
+    const category = await this.prisma.expenseCategory.findUnique({
+      where: { id },
+    });
+    if (!category)
+      throw new NotFoundException('Kategori pengeluaran tidak ditemukan');
     return this.prisma.expenseCategory.update({
       where: { id },
       data: {
@@ -49,7 +52,9 @@ export class ExpensesService {
   async createExpense(dto: CreateExpenseDto, recordedBy: string) {
     const date = this.parseBusinessDate(dto.expenseDate);
     if (date > getTodayWib()) {
-      throw new BadRequestException('Tanggal pengeluaran tidak boleh di masa depan (WIB)');
+      throw new BadRequestException(
+        'Tanggal pengeluaran tidak boleh di masa depan (WIB)',
+      );
     }
 
     const category = await this.prisma.expenseCategory.findUnique({
@@ -61,22 +66,38 @@ export class ExpensesService {
 
     const items = dto.items ?? [];
     if (category.kind === 'barang' && items.length === 0) {
-      throw new BadRequestException('Kategori barang wajib memiliki rincian item');
+      throw new BadRequestException(
+        'Kategori barang wajib memiliki rincian item',
+      );
     }
     if (category.kind !== 'barang' && items.length > 0) {
-      throw new BadRequestException('Rincian item hanya berlaku untuk kategori barang');
+      throw new BadRequestException(
+        'Rincian item hanya berlaku untuk kategori barang',
+      );
     }
 
     const itemData = items.map((item) => {
       const lineTotal = item.quantity * item.unitPrice;
       if (!Number.isSafeInteger(lineTotal) || lineTotal > 2_147_483_647) {
-        throw new BadRequestException('Total rincian item berada di luar batas');
+        throw new BadRequestException(
+          'Total rincian item berada di luar batas',
+        );
       }
-      return { ...item, itemName: item.itemName.trim(), unit: item.unit.trim(), lineTotal };
+      return {
+        ...item,
+        itemName: item.itemName.trim(),
+        unit: item.unit.trim(),
+        lineTotal,
+      };
     });
-    const calculatedTotal = itemData.reduce((sum, item) => sum + item.lineTotal, 0);
+    const calculatedTotal = itemData.reduce(
+      (sum, item) => sum + item.lineTotal,
+      0,
+    );
     if (category.kind === 'barang' && calculatedTotal !== dto.amount) {
-      throw new BadRequestException('Jumlah harus sama dengan total rincian barang');
+      throw new BadRequestException(
+        'Jumlah harus sama dengan total rincian barang',
+      );
     }
 
     return this.prisma.expense.create({
@@ -95,10 +116,12 @@ export class ExpensesService {
 
   async voidExpense(id: string, reason: string, voidedBy: string) {
     const cleanReason = reason.trim();
-    if (!cleanReason) throw new BadRequestException('Alasan pembatalan wajib diisi');
+    if (!cleanReason)
+      throw new BadRequestException('Alasan pembatalan wajib diisi');
     const expense = await this.prisma.expense.findUnique({ where: { id } });
     if (!expense) throw new NotFoundException('Pengeluaran tidak ditemukan');
-    if (expense.voidedAt) throw new BadRequestException('Pengeluaran sudah dibatalkan');
+    if (expense.voidedAt)
+      throw new BadRequestException('Pengeluaran sudah dibatalkan');
     return this.prisma.expense.update({
       where: { id },
       data: { voidedAt: new Date(), voidedBy, voidReason: cleanReason },
@@ -111,7 +134,10 @@ export class ExpensesService {
       throw new BadRequestException('Tanggal harus berformat YYYY-MM-DD (WIB)');
     }
     const date = new Date(`${value}T00:00:00.000Z`);
-    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== value
+    ) {
       throw new BadRequestException('Tanggal pengeluaran tidak valid');
     }
     return date;

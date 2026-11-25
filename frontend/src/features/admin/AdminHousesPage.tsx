@@ -13,6 +13,20 @@ function formatDate(value: string | null): string {
   return value === null ? 'Belum dijadwalkan' : formatWibDateLabel(new Date(value))
 }
 
+function formatRtLabel(rt: string): string {
+  const trimmed = rt.trim()
+  return trimmed.startsWith('RT') ? trimmed : `RT ${trimmed}`
+}
+
+function formatCollectors(house: AdminHouse): string {
+  const fromArea = (house.area?.collectors ?? []).map((p) => p.collector.fullName)
+  const names = fromArea.length > 0 ? fromArea : house.collector ? [house.collector.fullName] : []
+  if (names.length === 0) return 'Petugas: Belum ada petugas'
+  const displayed = names.slice(0, 2).join(', ')
+  const suffix = names.length > 2 ? `, +${(names.length - 2).toString()} lainnya` : ''
+  return `Petugas: ${displayed}${suffix}`
+}
+
 export function AdminHousesPage(): React.ReactElement {
   const navigate = useNavigate()
   const [houses, setHouses] = useState<readonly AdminHouse[]>([])
@@ -160,14 +174,11 @@ export function AdminHousesPage(): React.ReactElement {
                           {house.ownerName}
                         </td>
                         <td className="px-4 py-3 text-neutral-700">
-                          <span className="block">RT {house.rt}</span>
+                          <span className="block">{formatRtLabel(house.rt)}</span>
                           <span className="text-neutral-500">{house.gang}</span>
                         </td>
                         <td className="px-4 py-3 text-neutral-700">
-                          <span className="block font-medium">
-                            {house.collector?.fullName ?? ''}
-                          </span>
-                          <span className="text-neutral-500">{house.collector?.email ?? ''}</span>
+                          <span className="block font-medium">{formatCollectors(house)}</span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-neutral-700">
                           Rp 5.000 / karung
@@ -221,13 +232,36 @@ export function AdminHousesPage(): React.ReactElement {
                   key={house.id}
                   className="rounded-2xl bg-white p-4 shadow-sm border border-neutral-100"
                 >
-                  <p className="font-semibold text-neutral-900">{house.ownerName}</p>
-                  <p className="text-sm text-neutral-700">
-                    RT {house.rt} · {house.gang}
-                  </p>
-                  <p className="mt-2 text-sm text-neutral-600">
-                    Petugas: {house.collector?.fullName ?? ''}
-                  </p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-neutral-900">{house.ownerName}</p>
+                      <p className="text-sm text-neutral-700">
+                        {formatRtLabel(house.rt)} · {house.gang}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigate(APP_PATHS.editHouse(house.id))
+                        }}
+                        disabled={busyHouseId === house.id}
+                        className="rounded-full bg-brand/10 px-3 py-1.5 font-bold text-brand focus-visible:ring-2 focus-visible:ring-action disabled:opacity-50"
+                      >
+                        Edit
+                      </button>
+                      <Button
+                        label="Hapus"
+                        variant="destructive"
+                        disabled={busyHouseId === house.id}
+                        onClick={() => {
+                          setDeleteError(null)
+                          setHouseToDelete(house)
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-2 text-sm text-neutral-600">{formatCollectors(house)}</p>
                   <p className="text-sm text-neutral-700">Rp 5.000 / karung</p>
                   <p className="text-sm text-neutral-700">{formatDate(house.nextDueDate)}</p>
                   <span

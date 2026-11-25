@@ -31,7 +31,10 @@ export class CashHandoversService {
       },
       select: { id: true },
     });
-    if (!collector) throw new NotFoundException('Petugas tidak ditemukan atau belum disetujui');
+    if (!collector)
+      throw new NotFoundException(
+        'Petugas tidak ditemukan atau belum disetujui',
+      );
 
     const handedOverAt = this.parseWibInstant(dto.handedOverAt);
     if (handedOverAt.getTime() > Date.now()) {
@@ -55,10 +58,14 @@ export class CashHandoversService {
 
   async void(id: string, reason: string, voidedBy: string) {
     const cleanReason = reason.trim();
-    if (!cleanReason) throw new BadRequestException('Alasan pembatalan wajib diisi');
-    const handover = await this.prisma.cashHandover.findUnique({ where: { id } });
+    if (!cleanReason)
+      throw new BadRequestException('Alasan pembatalan wajib diisi');
+    const handover = await this.prisma.cashHandover.findUnique({
+      where: { id },
+    });
     if (!handover) throw new NotFoundException('Setoran tunai tidak ditemukan');
-    if (handover.voidedAt) throw new BadRequestException('Setoran sudah dibatalkan');
+    if (handover.voidedAt)
+      throw new BadRequestException('Setoran sudah dibatalkan');
     return this.prisma.cashHandover.update({
       where: { id },
       data: { voidedAt: new Date(), voidedBy, voidReason: cleanReason },
@@ -79,7 +86,10 @@ export class CashHandoversService {
     // explicit timezone (the frontend sends ISO timestamps).
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
       const businessDate = new Date(`${value}T00:00:00.000Z`);
-      if (Number.isNaN(businessDate.getTime()) || businessDate.toISOString().slice(0, 10) !== value) {
+      if (
+        Number.isNaN(businessDate.getTime()) ||
+        businessDate.toISOString().slice(0, 10) !== value
+      ) {
         throw new BadRequestException('Tanggal setoran tidak valid');
       }
       return new Date(businessDate.getTime() - WIB_OFFSET_MS);

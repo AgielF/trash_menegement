@@ -55,7 +55,10 @@ export class AreasController {
   }
 
   @Delete(':id/collectors/:collectorId')
-  removeCollector(@Param('id') areaId: string, @Param('collectorId') collectorId: string) {
+  removeCollector(
+    @Param('id') areaId: string,
+    @Param('collectorId') collectorId: string,
+  ) {
     return this.areasService.removeCollector(areaId, collectorId);
   }
 
@@ -65,10 +68,7 @@ export class AreasController {
   }
 
   @Post(':id/route')
-  saveRoute(
-    @Param('id') areaId: string,
-    @Body() dto: SaveRouteDto,
-  ) {
+  saveRoute(@Param('id') areaId: string, @Body() dto: SaveRouteDto) {
     return this.areasService.saveRoute(areaId, dto);
   }
 

@@ -21,6 +21,21 @@ export const adminHouseSchema = z.object({
       email: z.string(),
     })
     .nullable(),
+  area: z
+    .object({
+      id: z.string().min(1),
+      name: z.string(),
+      collectors: z.array(
+        z.object({
+          collector: z.object({
+            id: z.string().min(1),
+            fullName: z.string(),
+            email: z.string(),
+          }),
+        }),
+      ),
+    })
+    .nullable(),
 })
 
 export const collectorSchema = z.object({

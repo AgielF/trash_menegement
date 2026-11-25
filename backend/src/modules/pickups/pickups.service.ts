@@ -306,10 +306,7 @@ export class PickupsService {
         },
         skips: { where: { skipDate: today } },
       },
-      orderBy: [
-        { house: { routeOrder: 'asc' } },
-        { dueDate: 'asc' },
-      ],
+      orderBy: [{ house: { routeOrder: 'asc' } }, { dueDate: 'asc' }],
     });
 
     // Also fetch admin adjustment info for banner display
@@ -332,10 +329,7 @@ export class PickupsService {
         },
         skips: { where: { skipDate: today, source: 'admin_adjustment' } },
       },
-      orderBy: [
-        { house: { routeOrder: 'asc' } },
-        { dueDate: 'asc' },
-      ],
+      orderBy: [{ house: { routeOrder: 'asc' } }, { dueDate: 'asc' }],
     });
 
     return { records, adminAdjustmentRecords };

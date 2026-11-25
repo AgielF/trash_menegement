@@ -37,7 +37,9 @@ export class SchedulesService {
       },
     });
     if (existing) {
-      throw new BadRequestException('Sudah ada penundaan untuk cakupan dan tanggal yang sama');
+      throw new BadRequestException(
+        'Sudah ada penundaan untuk cakupan dan tanggal yang sama',
+      );
     }
 
     // Validate area if scope is area
@@ -45,7 +47,9 @@ export class SchedulesService {
       if (!dto.areaId) {
         throw new BadRequestException('Area ID wajib diisi untuk cakupan area');
       }
-      const area = await this.prisma.area.findUnique({ where: { id: dto.areaId } });
+      const area = await this.prisma.area.findUnique({
+        where: { id: dto.areaId },
+      });
       if (!area) {
         throw new NotFoundException('Wilayah tidak ditemukan');
       }
@@ -70,7 +74,14 @@ export class SchedulesService {
 
       // If original date is today, create PickupSkip for affected houses
       if (originalDate.getTime() === today.getTime()) {
-        await this.createAdminSkipsForToday(tx, dto.scope, dto.areaId, adjustment.id, dto.reasonCategory, dto.reasonText);
+        await this.createAdminSkipsForToday(
+          tx,
+          dto.scope,
+          dto.areaId,
+          adjustment.id,
+          dto.reasonCategory,
+          dto.reasonText,
+        );
       }
 
       return adjustment;
@@ -86,7 +97,7 @@ export class SchedulesService {
     reasonText: string,
   ) {
     // Find houses affected by the adjustment
-    let houseWhere: any = { deletedAt: null, isActive: true };
+    const houseWhere: any = { deletedAt: null, isActive: true };
     if (scope === 'area' && areaId) {
       houseWhere.areaId = areaId;
     }
@@ -115,8 +126,18 @@ export class SchedulesService {
     for (const record of records) {
       await tx.pickupSkip.upsert({
         where: { recordId_skipDate: { recordId: record.id, skipDate: today } },
-        update: { reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`, source: 'admin_adjustment', adjustmentId },
-        create: { recordId: record.id, skipDate: today, reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`, source: 'admin_adjustment', adjustmentId },
+        update: {
+          reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`,
+          source: 'admin_adjustment',
+          adjustmentId,
+        },
+        create: {
+          recordId: record.id,
+          skipDate: today,
+          reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`,
+          source: 'admin_adjustment',
+          adjustmentId,
+        },
       });
     }
   }
@@ -134,7 +155,9 @@ export class SchedulesService {
 
     const today = getTodayWib();
     if (adjustment.originalDate < today) {
-      throw new ForbiddenException('Tidak bisa membatalkan penundaan untuk tanggal yang sudah lewat');
+      throw new ForbiddenException(
+        'Tidak bisa membatalkan penundaan untuk tanggal yang sudah lewat',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -176,7 +199,9 @@ export class SchedulesService {
           include: {
             record: {
               include: {
-                house: { select: { id: true, ownerName: true, rt: true, gang: true } },
+                house: {
+                  select: { id: true, ownerName: true, rt: true, gang: true },
+                },
               },
             },
           },

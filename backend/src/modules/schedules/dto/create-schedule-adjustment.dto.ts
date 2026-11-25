@@ -1,4 +1,11 @@
-import { IsString, IsNotEmpty, IsIn, IsOptional, IsUUID, IsDateString } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsIn,
+  IsOptional,
+  IsUUID,
+  IsDateString,
+} from 'class-validator';
 
 export class CreateScheduleAdjustmentDto {
   @IsString()

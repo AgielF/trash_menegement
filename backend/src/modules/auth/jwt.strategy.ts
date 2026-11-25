@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { PrismaService } from '../../prisma/prisma.service';
 
 export interface JwtPayload {
   sub: string;
@@ -16,7 +17,7 @@ export interface AuthenticatedUser {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(private readonly prisma: PrismaService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -24,7 +25,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: JwtPayload): AuthenticatedUser {
-    return { id: payload.sub, email: payload.email, roles: payload.roles };
+  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    // Mencegah P2003/404-style masalah saat user dihapus/re-seed: ID dari payload
+    // harus masih ada di tabel users; sebaliknya 401 (bukan error DB).
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: { roles: { include: { role: true } } },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Sesi tidak valid');
+    }
+    return {
+      id: user.id,
+      email: user.email,
+      roles: user.roles.map((ur) => ur.role.name),
+    };
   }
 }

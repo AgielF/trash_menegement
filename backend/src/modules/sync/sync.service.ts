@@ -240,13 +240,14 @@ export class SyncService {
           const calculatedAmount =
             isPickedUp && sacksCount !== null
               ? sacksCount * FEE_PER_SACK
-              : server?.feeAmount ?? 0;
-          const paidAggregate = server && isPickedUp
-            ? await this.prisma.payment.aggregate({
-                where: { recordId: server.id, voidedAt: null },
-                _sum: { amount: true },
-              })
-            : null;
+              : (server?.feeAmount ?? 0);
+          const paidAggregate =
+            server && isPickedUp
+              ? await this.prisma.payment.aggregate({
+                  where: { recordId: server.id, voidedAt: null },
+                  _sum: { amount: true },
+                })
+              : null;
           const activePaid = paidAggregate?._sum.amount ?? 0;
           const data = {
             pickupStatus: asText(item.pickupStatus),
@@ -283,7 +284,7 @@ export class SyncService {
                 collectorId,
                 dueDate,
                 ...data,
-              } as Prisma.PickupRecordUncheckedCreateInput,
+              },
             });
           } else {
             await this.prisma.pickupRecord.update({ where: { id }, data });

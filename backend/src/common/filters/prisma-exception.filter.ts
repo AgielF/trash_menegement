@@ -11,6 +11,7 @@ import { Response } from 'express';
 interface PrismaErrorBody {
   statusCode: number;
   message: string;
+  code: string;
   error: string;
   timestamp: string;
 }
@@ -38,11 +39,12 @@ export class PrismaExceptionFilter implements ExceptionFilter {
   private toErrorBody(
     exception: Prisma.PrismaClientKnownRequestError,
   ): PrismaErrorBody {
+    // Mapping generik → pesan yang lebih deskriptif; kontekstual ditambah di service.
     switch (exception.code) {
       case 'P2002':
         return this.body(
           HttpStatus.CONFLICT,
-          'Data sudah ada (duplikat)',
+          'Data dengan nilai tersebut sudah ada',
           exception,
         );
       case 'P2025':
@@ -54,7 +56,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
       case 'P2003':
         return this.body(
           HttpStatus.BAD_REQUEST,
-          'Relasi data tidak valid (data induk tidak ada)',
+          this.p2003Message(),
           exception,
         );
       default:
@@ -66,6 +68,11 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     }
   }
 
+  /** P2003 — relasi dikirim tanpa induk yang ada; sebut tabel di message detailnya. */
+  private p2003Message(): string {
+    return 'Relasi data tidak valid: objek induk (foreign key) tidak ada atau sudah dihapus';
+  }
+
   private body(
     statusCode: HttpStatus,
     message: string,
@@ -74,6 +81,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     return {
       statusCode,
       message,
+      code: exception.code,
       error: `[${exception.code}] ${exception.message}`,
       timestamp: new Date().toISOString(),
     };

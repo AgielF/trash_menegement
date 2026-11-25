@@ -508,13 +508,11 @@ export function AdminAreasPage(): React.ReactElement {
                     className="mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20"
                   >
                     <option value="">-- Pilih Petugas --</option>
-                    {collectors
-                      .filter((c) => !assigningArea.collectors.some((p) => p.collector.id === c.id))
-                      .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.fullName} ({c.email})
-                        </option>
-                      ))}
+                    {collectors.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName} ({c.email})
+                      </option>
+                    ))}
                   </select>
                   {assignError ? (
                     <p className="mt-1 text-sm text-status-kasbon">{assignError}</p>

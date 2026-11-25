@@ -20,7 +20,8 @@ export class HousesService {
   ) {
     const collectorId = isAdmin ? createHouseDto.collectorId : userId;
     // Rumah kosong diizinkan (belum ada petugas): dibiarkan menunggu RT di-assign petugas.
-    if (collectorId !== undefined) await this.ensureApprovedCollector(collectorId);
+    if (collectorId !== undefined)
+      await this.ensureApprovedCollector(collectorId);
 
     const house = await this.prisma.house.create({
       data: {
@@ -32,7 +33,9 @@ export class HousesService {
         intervalDays: createHouseDto.intervalDays ?? 7,
         nextDueDate: new Date(createHouseDto.nextDueDate),
         collectorId,
-        ...(createHouseDto.areaId !== undefined ? { areaId: createHouseDto.areaId } : {}),
+        ...(createHouseDto.areaId !== undefined
+          ? { areaId: createHouseDto.areaId }
+          : {}),
       },
     });
     return house;

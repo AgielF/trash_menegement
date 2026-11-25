@@ -57,10 +57,7 @@ export class PickupsController {
         },
         skips: { where: { skipDate: today, source: 'admin_adjustment' } },
       },
-      orderBy: [
-        { house: { routeOrder: 'asc' } },
-        { dueDate: 'asc' },
-      ],
+      orderBy: [{ house: { routeOrder: 'asc' } }, { dueDate: 'asc' }],
     });
   }
 
