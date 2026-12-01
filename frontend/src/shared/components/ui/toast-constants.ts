@@ -42,7 +42,7 @@ export function createToastMessage(
   return { id: ++toastId, message, type }
 }
 
-function showGlobalToast(message: string, type: ToastMessage['type'] = 'info'): void {
+export function showGlobalToast(message: string, type: ToastMessage['type'] = 'info'): void {
   const setter = globalSetToasts
   if (setter === null) return
 
