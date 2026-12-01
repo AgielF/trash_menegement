@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addDaysWib,
+  formatWibTime,
   getTodayWib,
   getWibMonthRange,
   getWibWeekRange,
@@ -33,6 +34,12 @@ describe('toWibDateString', () => {
     expect(toWibDateString(utc('2026-11-06T21:30:00.000Z'))).toBe('2026-11-07')
     expect(toWibDateString(utc('2026-11-07T10:00:00.000Z'))).toBe('2026-11-07')
     expect(toWibDateString(utc('2026-11-07T16:59:00.000Z'))).toBe('2026-11-07')
+  })
+})
+
+describe('formatWibTime', () => {
+  it('menampilkan jam dan menit dalam zona WIB', () => {
+    expect(formatWibTime(utc('2026-11-07T07:30:00.000Z'))).toBe('14:30 WIB')
   })
 })
 

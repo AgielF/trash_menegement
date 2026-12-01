@@ -58,6 +58,14 @@ export function formatWibDateLabel(now: Date): string {
   return `${weekday}, ${String(day)} ${month} ${String(shifted.getUTCFullYear())}`
 }
 
+/** Format waktu sebagai jam-menit WIB, misalnya "14:30 WIB". */
+export function formatWibTime(date: Date): string {
+  const shifted = new Date(date.getTime() + WIB_OFFSET_MS)
+  const hours = String(shifted.getUTCHours()).padStart(2, '0')
+  const minutes = String(shifted.getUTCMinutes()).padStart(2, '0')
+  return `${hours}:${minutes} WIB`
+}
+
 /**
  * Pukul 00:00 UTC dari hari WIB yang memuat tanggal/rentang waktu `date`.
  *
