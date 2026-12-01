@@ -143,7 +143,12 @@ export class PaymentsService {
     }
 
     const records = await this.prisma.pickupRecord.findMany({
-      where: { houseId, pickupStatus: 'sudah_diambil' },
+      where: {
+        houseId,
+        pickupStatus: 'sudah_diambil',
+        // Hanya kasbon pada rumah valid (tidak ter-soft-delete, ownerName terisi).
+        house: { deletedAt: null, ownerName: { not: '' } },
+      },
       include: {
         payments: { where: { voidedAt: null }, select: { amount: true } },
       },

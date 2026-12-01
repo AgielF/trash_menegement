@@ -117,16 +117,43 @@ export class PickupsService {
     if (!record) {
       throw new NotFoundException('Catatan pengambilan tidak ditemukan');
     }
-    if (record.collectorId !== collectorId) {
-      throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
-    }
     if (record.pickupStatus === 'sudah_diambil') {
       throw new BadRequestException('Pengambilan sudah dicatat sebelumnya');
+    }
+
+    const house = await this.prisma.house.findUnique({
+      where: { id: record.houseId },
+      select: { id: true, collectorId: true },
+    });
+    if (!house) {
+      throw new NotFoundException(
+        'Rumah untuk catatan pengambilan tidak ditemukan',
+      );
+    }
+    if (
+      house.collectorId !== null &&
+      (house.collectorId !== collectorId || record.collectorId !== collectorId)
+    ) {
+      throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
+    }
+    if (house.collectorId === null) {
+      await this.prisma.house.updateMany({
+        where: { id: house.id, collectorId: null },
+        data: { collectorId },
+      });
+    }
+    const currentHouse = await this.prisma.house.findUnique({
+      where: { id: house.id },
+      select: { collectorId: true },
+    });
+    if (currentHouse?.collectorId !== collectorId) {
+      throw new ForbiddenException('Rumah ini ditugaskan kepada petugas lain');
     }
 
     return this.prisma.pickupRecord.update({
       where: { id: record.id },
       data: {
+        collectorId,
         pickupStatus: 'sudah_diambil',
         pickedAt: new Date(),
         bagsCount: sacksCount,
@@ -161,11 +188,24 @@ export class PickupsService {
     if (!record) {
       throw new NotFoundException('Catatan pengambilan tidak ditemukan');
     }
-    if (record.collectorId !== collectorId) {
+    // Rumah tanpa petugas (house.collectorId === null) tidak menghalangi (IDOR bypass).
+    const house = await this.prisma.house.findUnique({
+      where: { id: record.houseId },
+      select: { id: true, collectorId: true },
+    });
+    const houseCollector = house?.collectorId ?? null;
+    if (record.collectorId !== collectorId && houseCollector !== null) {
       throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
     }
     if (record.pickupStatus === 'sudah_diambil') {
       throw new BadRequestException('Rumah sudah diambil, tidak bisa di-skip');
+    }
+    // Petugas otomatis menjadi collectorId bila rumah belum punya petugas.
+    if (house !== null && houseCollector === null) {
+      await this.prisma.house.updateMany({
+        where: { id: house.id, collectorId: null },
+        data: { collectorId },
+      });
     }
 
     const today = getTodayWib();
@@ -304,7 +344,18 @@ export class PickupsService {
             routeOrder: true,
           },
         },
-        skips: { where: { skipDate: today } },
+        skips: {
+          where: { skipDate: today },
+          select: {
+            id: true,
+            recordId: true,
+            skipDate: true,
+            reason: true,
+            source: true,
+            adjustmentId: true,
+            createdAt: true,
+          },
+        },
       },
       orderBy: [{ house: { routeOrder: 'asc' } }, { dueDate: 'asc' }],
     });

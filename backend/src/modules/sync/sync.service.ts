@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PushSyncPayloadDto, SyncItem } from './dto/push-sync.dto';
@@ -11,7 +15,6 @@ interface CollectionSync {
   conflicts: string[];
 }
 
-const EPOCH = new Date(0);
 const FEE_PER_SACK = 5000;
 
 /** Konversi aman ke number (nilai lokal bisa datang sebagai string). */
@@ -40,11 +43,6 @@ function asDate(value: unknown): Date | null {
 function asInt(value: unknown): number | null {
   const n = asNumber(value);
   return n === null ? null : Math.trunc(n);
-}
-
-/** Waktu `updatedAt` milik perangkat (bila tidak ada, dianggap paling lama). */
-function clientUpdatedAt(item: SyncItem): Date {
-  return asDate(item.updatedAt) ?? EPOCH;
 }
 
 @Injectable()
@@ -112,6 +110,8 @@ export class SyncService {
       await this.prisma.pickupRecord.findMany({
         where: {
           collectorId,
+          // Jangan kirim pickup untuk rumah ter-soft-delete / tanpa nama pemilik valid.
+          house: { deletedAt: null, ownerName: { not: '' } },
           ...(updatedSince ? { updatedAt: updatedSince } : {}),
         },
         include: { skips: true },
@@ -164,13 +164,14 @@ export class SyncService {
           continue;
         }
 
-        if (server && server.updatedAt > clientUpdatedAt(item)) {
-          conflicts.push(id); // bentrok: server lebih baru (mis. di-reassign admin)
+        // ownerName tidak boleh kosong atau di-overwrite jadi string kosong.
+        const ownerName = asText(item.ownerName);
+        if (ownerName === undefined || ownerName.trim() === '') {
+          conflicts.push(id);
           continue;
         }
-
         const data = {
-          ownerName: asText(item.ownerName),
+          ownerName,
           rt: asText(item.rt),
           gang: asText(item.gang),
           addressNote: asText(item.addressNote),
@@ -194,12 +195,17 @@ export class SyncService {
         }
         synced.push(id);
       } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          (error.code === 'P2002' || error.code === 'P2003')
-        ) {
-          conflicts.push(id); // duplikat/relasi tidak valid
-          continue;
+        if (error instanceof Prisma.PrismaClientKnownRequestError) {
+          if (error.code === 'P2002') {
+            conflicts.push(id); // duplikat: konflik, item dipertahankan
+            continue;
+          }
+          // ID basi / relasi tidak ditemukan: BUKAN konflik update → 404.
+          if (error.code === 'P2003' || error.code === 'P2025') {
+            throw new NotFoundException(
+              `Data terkait tidak ditemukan (ID basi): ${id}`,
+            );
+          }
         }
         throw error;
       }
@@ -217,30 +223,41 @@ export class SyncService {
 
     for (const [index, item] of items.entries()) {
       const id = String(item.id ?? `index-${index}`);
+      // SEMENTARA (debug): lihat payload persis saat sinkronisasi pickup.
+      // eslint-disable-next-line no-console
+      console.log(
+        `[syncPickups] id=${id} payload=${JSON.stringify(item)}`,
+      );
       try {
         const server = await this.prisma.pickupRecord.findUnique({
           where: { id },
         });
+        // Kebenaran dari jumlah karung, bukan string status dari client:
+        // bagsCount > 0 → sah diambil; bagsCount 0/null → paksa belum_diambil + feeAmount 0.
+        const sacksCount = asInt(item.bagsCount);
+        const hasValidBags = sacksCount !== null && sacksCount > 0;
+        // Jika payload `sudah_diambil`, bagsCount TIDAK BOLEH 0/null; bagsCount 0/null
+        // selalu dipaksa `belum_diambil`. Simpan `pickupStatus` yang sudah divalidasi ini.
+        const isPickedUp = hasValidBags;
+        const validatedPickupStatus = isPickedUp ? 'sudah_diambil' : 'belum_diambil';
 
         // IDOR guard: record milik petugas lain tidak boleh diubah.
         if (server && server.collectorId !== collectorId) {
-          conflicts.push(id);
-          continue;
-        }
-
-        if (server && server.updatedAt > clientUpdatedAt(item)) {
-          conflicts.push(id);
-          continue;
+          const house = isPickedUp
+            ? await this.prisma.house.findUnique({
+                where: { id: server.houseId },
+                select: { collectorId: true },
+              })
+            : null;
+          if (house?.collectorId !== null) {
+            conflicts.push(id);
+            continue;
+          }
         }
 
         const dueDate = asDate(item.dueDate);
         if (server || dueDate) {
-          const sacksCount = asInt(item.bagsCount);
-          const isPickedUp = asText(item.pickupStatus) === 'sudah_diambil';
-          const calculatedAmount =
-            isPickedUp && sacksCount !== null
-              ? sacksCount * FEE_PER_SACK
-              : (server?.feeAmount ?? 0);
+          const calculatedAmount = isPickedUp ? sacksCount * FEE_PER_SACK : 0;
           const paidAggregate =
             server && isPickedUp
               ? await this.prisma.payment.aggregate({
@@ -250,9 +267,9 @@ export class SyncService {
               : null;
           const activePaid = paidAggregate?._sum.amount ?? 0;
           const data = {
-            pickupStatus: asText(item.pickupStatus),
-            pickedAt: asDate(item.pickedAt) ?? undefined,
-            bagsCount: sacksCount ?? undefined,
+            pickupStatus: validatedPickupStatus,
+            pickedAt: isPickedUp ? (asDate(item.pickedAt) ?? undefined) : undefined,
+            bagsCount: sacksCount ?? 0,
             feeAmount: calculatedAmount,
             paymentStatus: isPickedUp
               ? calculatedAmount === 0 || activePaid >= calculatedAmount
@@ -273,7 +290,31 @@ export class SyncService {
             const house = await this.prisma.house.findUnique({
               where: { id: asText(item.houseId) ?? '' },
             });
-            if (!house || house.collectorId !== collectorId) {
+            // houseId basi (rumah tidak ada): BUKAN konflik update → 404.
+            if (!house) {
+              throw new NotFoundException(
+                `Rumah tidak ditemukan (houseId basi): ${String(item.houseId)}`,
+              );
+            }
+            // Pickup dapat mengklaim rumah yang belum ditugaskan; rumah milik
+            // petugas lain tetap konflik. Non-pickup tidak boleh meng-assign.
+            if (house.collectorId === null && isPickedUp) {
+              await this.prisma.house.updateMany({
+                where: { id: house.id, collectorId: null },
+                data: { collectorId },
+              });
+            }
+            const currentHouse = await this.prisma.house.findUnique({
+              where: { id: house.id },
+              select: { collectorId: true },
+            });
+            // house.collectorId === null (rumah tanpa petugas) tidak menghalangi;
+            // PickupRecord.collectorId diisi petugas. Rumah milik petugas lain → konflik.
+            if (
+              currentHouse !== null &&
+              currentHouse.collectorId !== null &&
+              currentHouse.collectorId !== collectorId
+            ) {
               conflicts.push(id);
               continue;
             }
@@ -287,19 +328,58 @@ export class SyncService {
               },
             });
           } else {
-            await this.prisma.pickupRecord.update({ where: { id }, data });
+            if (isPickedUp) {
+              const house = await this.prisma.house.findUnique({
+                where: { id: server.houseId },
+                select: { id: true, collectorId: true },
+              });
+              if (!house) {
+                throw new NotFoundException(
+                  `Rumah untuk catatan pengambilan tidak ditemukan: ${id}`,
+                );
+              }
+              if (house.collectorId === null) {
+                await this.prisma.house.updateMany({
+                  where: { id: house.id, collectorId: null },
+                  data: { collectorId },
+                });
+              }
+              const currentHouse = await this.prisma.house.findUnique({
+                where: { id: house.id },
+                select: { collectorId: true },
+              });
+              // house.collectorId === null (rumah tanpa petugas) tidak menghalangi;
+            // PickupRecord.collectorId diisi petugas. Rumah milik petugas lain → konflik.
+            if (
+              currentHouse !== null &&
+              currentHouse.collectorId !== null &&
+              currentHouse.collectorId !== collectorId
+            ) {
+                conflicts.push(id);
+                continue;
+              }
+            }
+            await this.prisma.pickupRecord.update({
+              where: { id },
+              data: { ...data, collectorId },
+            });
           }
           synced.push(id);
         } else {
           conflicts.push(id); // record baru tanpa due_date tidak bisa dibuat
         }
       } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          (error.code === 'P2002' || error.code === 'P2003')
-        ) {
-          conflicts.push(id);
-          continue;
+        if (error instanceof Prisma.PrismaClientKnownRequestError) {
+          if (error.code === 'P2002') {
+            conflicts.push(id);
+            continue;
+          }
+          // houseId/userId basi / record hilang: BUKAN konflik update → 404.
+          if (error.code === 'P2003' || error.code === 'P2025') {
+            throw new NotFoundException(
+              `Data terkait tidak ditemukan (ID basi): ${id}`,
+            );
+          }
         }
         throw error;
       }
@@ -380,12 +460,17 @@ export class SyncService {
         });
         synced.push(id);
       } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          (error.code === 'P2002' || error.code === 'P2003')
-        ) {
-          conflicts.push(id);
-          continue;
+        if (error instanceof Prisma.PrismaClientKnownRequestError) {
+          if (error.code === 'P2002') {
+            conflicts.push(id);
+            continue;
+          }
+          // recordId/userId basi / record hilang: BUKAN konflik update → 404.
+          if (error.code === 'P2003' || error.code === 'P2025') {
+            throw new NotFoundException(
+              `Data terkait tidak ditemukan (ID basi): ${id}`,
+            );
+          }
         }
         throw error;
       }
