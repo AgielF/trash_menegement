@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ApiError } from '@/shared/api/http'
+import { db } from '@/shared/db/db'
 import { fetchOutstanding, type AddPaymentBody } from './api'
 import { getKasbonHouse, getPaymentHistory, savePayment } from './service'
 import type { PaymentHistoryItem } from './service'
 import type { AddPaymentResponse, OutstandingRow } from './schemas'
+import { mergeOutstanding } from './aggregate'
+import { PICKUP_FEE_PER_SACK } from '@/features/pickups/service'
 
 export interface KasbonHouseInfo {
   ownerName: string
@@ -97,8 +101,57 @@ export function useKasbon(houseId: string): {
     }
   }, [houseId])
 
+  // Data lokal (Dexie) reaktif: pickup yang belum tersinkron ikut terhitung.
+  const localRows = useLiveQuery(
+    async (): Promise<OutstandingRow[]> => {
+      const [records, payments] = await Promise.all([
+        db.pickups.where('houseId').equals(houseId).toArray(),
+        db.payments.toArray(),
+      ])
+      const paidByRecord = new Map<string, number>()
+      for (const payment of payments) {
+        if (payment.voidedAt === null) {
+          paidByRecord.set(
+            payment.recordId,
+            (paidByRecord.get(payment.recordId) ?? 0) + payment.amount,
+          )
+        }
+      }
+      const out: OutstandingRow[] = []
+      for (const record of records) {
+        if (record.pickupStatus !== 'sudah_diambil') continue
+        // Hanya tampilkan kasbon jika jumlah karung > 0.
+        if ((record.bagsCount ?? 0) <= 0) continue
+        // Total tagihan = jumlah karung × tarif per karung (PICKUP_FEE_PER_SACK).
+        const feeAmount = (record.bagsCount ?? 0) * PICKUP_FEE_PER_SACK
+        const paid = paidByRecord.get(record.id) ?? 0
+        const sisa = Math.max(0, feeAmount - paid)
+        if (sisa < 1) continue
+        out.push({
+          id: record.id,
+          houseId: record.houseId,
+          collectorId: record.collectorId ?? '',
+          dueDate: record.dueDate,
+          pickedAt: record.pickedAt,
+          bagsCount: record.bagsCount,
+          feeAmount,
+          paid,
+          sisa,
+          paymentStatus: paid >= feeAmount ? 'lunas' : paid > 0 ? 'sebagian' : 'belum_bayar',
+          fromLocal: true,
+        })
+      }
+      return out
+    },
+    [houseId],
+    [],
+  )
+
+  // Gabungkan backend + lokal; lokal menang bila id sama.
+  const mergedRows = mergeOutstanding(rows, localRows)
+
   return {
-    rows,
+    rows: mergedRows,
     loading: loadedHouseId !== houseId,
     offline,
     error,

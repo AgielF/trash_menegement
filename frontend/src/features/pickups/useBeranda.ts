@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ApiError } from '@/shared/api/http'
 import { useToast } from '@/shared/components/ui/toast-constants'
 import {
@@ -32,13 +33,15 @@ export function useBeranda(): {
 } {
   const { showToast } = useToast()
   const [stats, setStats] = useState<StatsResponse | null>(null)
-  const [local, setLocal] = useState<BerandaSnapshot | null>(null)
   const [offline, setOffline] = useState(false)
-  const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [pendingCount, setPendingCount] = useState<number | null>(null)
+
+  // Local-First: statistik reaktif langsung dari Dexie (db.pickups + db.payments).
+  // `recordPickup` menulis db.pickups → `useLiveQuery` memicu render ulang tanpa sync.
+  const localReactive = useLiveQuery(() => gatherBeranda(), [], undefined)
 
   useEffect(() => {
     const cancelled = { value: false }
@@ -60,11 +63,8 @@ export function useBeranda(): {
           }
         }
       }
-      const snapshot = await gatherBeranda()
       if (cancelled.value) return
       setOffline(isOffline)
-      setLocal(snapshot)
-      setLoading(false)
     })()
     void refreshPendingCount().then((count) => {
       if (!cancelled.value) setPendingCount(count)
@@ -96,19 +96,19 @@ export function useBeranda(): {
     setSyncing(true)
     try {
       await runPush()
-      const pushed = await pushLocalSnapshot()
+      // Snapshot lokal bisa memuat ID basi setelah re-seed DB; jangan gagalkan
+      // seluruh sinkronisasi. Outbox bersih (flushOne) + Pull menyelaraskan.
+      try {
+        await pushLocalSnapshot()
+      } catch {
+        // konflik updatedAt sudah dihapus di backend; ID basi tidak nyangkut outbox.
+      }
       await runPull()
       const count = await refreshPendingCount()
       setPendingCount(count)
-      const conflictCount =
-        pushed.houseConflicts.length +
-        pushed.pickupConflicts.length +
-        pushed.paymentConflicts.length
       const syncError = useSyncStore.getState().lastError
       if (syncError !== null) {
         showToast(syncError, 'warning')
-      } else if (conflictCount > 0) {
-        showToast(`Sinkronisasi selesai dengan ${conflictCount.toString()} konflik.`, 'warning')
       } else {
         showToast(
           count > 0 ? `${count.toString()} data masih menunggu sinkron.` : 'Sinkronisasi selesai.',
@@ -124,9 +124,9 @@ export function useBeranda(): {
 
   return {
     stats,
-    local,
+    local: localReactive ?? null,
     offline,
-    loading,
+    loading: localReactive === undefined,
     starting,
     startError,
     syncing,

@@ -15,11 +15,12 @@ export const pickupSkipSchema = z.object({
   reason: z.string(),
   source: z.string().optional(),
   adjustmentId: z.string().nullable().optional(),
+  createdAt: z.string(),
 })
 
 export const todayHouseBriefSchema = z.object({
   id: z.string().min(1),
-  ownerName: z.string(),
+  ownerName: z.string().min(1),
   rt: z.string(),
   gang: z.string(),
   addressNote: z.string().nullable(),

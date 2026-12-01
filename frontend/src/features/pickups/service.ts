@@ -19,9 +19,26 @@ export function todayKey(): string {
   return toWibDateString(getTodayWib())
 }
 
-/** Simpan respons "today" ke Dexie agar layar cukup dari database lokal. */
+/**
+ * Simpan respons "today" ke Dexie agar layar cukup dari database lokal.
+ * Jangan menimpa perubahan lokal yang lebih baru (mis. skip offline) dan
+ * jangan menghapus skip lokal bila remote belum membawa data skip-nya.
+ */
 export async function cacheTodayRows(rows: readonly TodayPickup[]): Promise<void> {
-  await db.pickups.bulkPut(rows)
+  await db.transaction('rw', db.pickups, async () => {
+    for (const row of rows) {
+      // Jangan cache record tanpa rumah valid / nama pemilik kosong.
+      if (row.house.ownerName.trim() === '') continue
+      const local = await db.pickups.get(row.id)
+      // Tidak bandingkan `updatedAt` (tidak ada konflik waktu); client = source of truth.
+      // Skip lokal dipertahankan bila remote belum membawa data skip-nya.
+      const skips =
+        row.skips.length === 0 && local !== undefined && local.skips.length > 0
+          ? local.skips
+          : row.skips
+      await db.pickups.put({ ...row, skips })
+    }
+  })
 }
 
 /**
@@ -73,6 +90,7 @@ export async function recordPickup(record: PickupRow, bagsCount: number): Promis
     pickedAt: nowIso,
     bagsCount,
     feeAmount: bagsCount * PICKUP_FEE_PER_SACK,
+    paymentStatus: 'belum_bayar',
     updatedAt: nowIso,
   }
   await db.pickups.put(updated)
@@ -82,6 +100,7 @@ export async function recordPickup(record: PickupRow, bagsCount: number): Promis
     url: `/pickups/${record.id}/pickup`,
     body: { sacksCount: bagsCount },
   })
+  invalidateCache('/pickups/')
   return updated
 }
 
@@ -93,7 +112,10 @@ export async function skipPickup(record: PickupRow, reason: string): Promise<Pic
   const others = record.skips.filter((skip) => skip.skipDate !== today)
   const updated: PickupRow = {
     ...record,
-    skips: [...others, { id: skipId, skipDate: today, reason }],
+    skips: [
+      ...others,
+      { id: skipId, recordId: record.id, skipDate: today, reason, createdAt: nowIso },
+    ],
     updatedAt: nowIso,
   }
   await db.pickups.put(updated)
@@ -103,6 +125,7 @@ export async function skipPickup(record: PickupRow, reason: string): Promise<Pic
     url: `/pickups/${record.id}/skip`,
     body: { reason },
   })
+  invalidateCache('/pickups/')
   return updated
 }
 
@@ -136,7 +159,16 @@ export async function listTodayFromDb(): Promise<PickupRow[]> {
 
 /** Record pengambilan dengan aksi pickup/skip yang belum tersinkron ke server. */
 export async function listPendingPickupIds(): Promise<ReadonlySet<string>> {
-  const items = await db.outbox.where('status').anyOf(['pending', 'sending', 'failed']).toArray()
+  return collectPickupIds(['pending', 'sending', 'failed'])
+}
+
+async function collectPickupIds(
+  statuses: readonly ('pending' | 'sending' | 'failed')[],
+): Promise<ReadonlySet<string>> {
+  const items = await db.outbox
+    .where('status')
+    .anyOf([...statuses])
+    .toArray()
   const pendingIds = new Set<string>()
   for (const item of items) {
     const prefix = '/pickups/'

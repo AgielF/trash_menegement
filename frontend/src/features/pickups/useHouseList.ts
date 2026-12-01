@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import type { PickupRow } from '@/shared/db/db'
 import { ApiError } from '@/shared/api/http'
 import {
@@ -25,13 +26,18 @@ export interface UseHouseListResult {
   skipPickup: typeof saveSkip
 }
 
+const EMPTY_ROWS: readonly PickupRow[] = []
+
 export function useHouseList(): UseHouseListResult {
-  const [rows, setRows] = useState<PickupRow[]>([])
   const [adminAdjustments, setAdminAdjustments] = useState<PickupRow[]>([])
-  const [pendingRecordIds, setPendingRecordIds] = useState<ReadonlySet<string>>(() => new Set())
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
+
+  // Local-First reaktif: daftar rumah langsung dari Dexie `db.pickups`.
+  const rows = useLiveQuery(() => listTodayFromDb(), [], undefined) ?? EMPTY_ROWS
+  // Item outbox pending/sending/failed untuk badge + anti-reset.
+  const pendingRecordIds = useLiveQuery(() => listPendingPickupIds(), [], new Set<string>())
 
   useEffect(() => {
     const cancelled = { value: false }
@@ -43,15 +49,9 @@ export function useHouseList(): UseHouseListResult {
       } catch (error) {
         if (!cancelled.value) setOffline(!(error instanceof ApiError && error.status !== null))
       }
-      const [todayRows, pendingIds, adminAdj] = await Promise.all([
-        listTodayFromDb(),
-        listPendingPickupIds(),
-        fetchAdminAdjustments().catch(() => [] as readonly PickupRow[]),
-      ])
+      const adminAdj = await fetchAdminAdjustments().catch(() => [] as readonly PickupRow[])
       if (cancelled.value) return
-      setRows(todayRows)
       setAdminAdjustments(adminAdj as PickupRow[])
-      setPendingRecordIds(pendingIds)
       setLoading(false)
     })()
     return () => {
@@ -60,14 +60,9 @@ export function useHouseList(): UseHouseListResult {
   }, [])
 
   async function refresh(): Promise<void> {
-    const [todayRows, pendingIds, adminAdj] = await Promise.all([
-      listTodayFromDb(),
-      listPendingPickupIds(),
-      fetchAdminAdjustments().catch(() => [] as readonly PickupRow[]),
-    ])
-    setRows(todayRows)
+    // `rows`/`pendingRecordIds` reaktif via useLiveQuery; segarkan admin saja.
+    const adminAdj = await fetchAdminAdjustments().catch(() => [] as readonly PickupRow[])
     setAdminAdjustments(adminAdj as PickupRow[])
-    setPendingRecordIds(pendingIds)
   }
 
   const filtered = useMemo(() => {

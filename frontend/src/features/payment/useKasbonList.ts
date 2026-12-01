@@ -1,30 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { listKasbonHouses } from './service'
 import type { KasbonHouse } from './aggregate'
 
+/**
+ * F13 — daftar kasbon reaktif dari Dexie (offline-first).
+ * `useLiveQuery` otomatis membaca ulang `db.pickups`/`db.payments`
+ * saat pickup lokal (mis. F7) atau pembayaran mengubah data.
+ * Kasbon tidak bergantung pada `pendingRecordIds`/status server: selama ada
+ * `db.pickups` `paymentStatus==='belum_bayar'`, `bagsCount>0`, sisa>0 → tampil.
+ */
 export function useKasbonList(): {
   houses: readonly KasbonHouse[]
   loading: boolean
 } {
-  const [houses, setHouses] = useState<readonly KasbonHouse[]>([])
-  const [loading, setLoading] = useState(true)
+  const houses = useLiveQuery(() => listKasbonHouses(), [], undefined)
 
-  useEffect(() => {
-    let active = true
-    void listKasbonHouses()
-      .then((result) => {
-        if (active) setHouses(result)
-      })
-      .catch(() => {
-        if (active) setHouses([])
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [])
-
-  return { houses, loading }
+  return { houses: houses ?? [], loading: houses === undefined }
 }

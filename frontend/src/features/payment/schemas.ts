@@ -56,6 +56,8 @@ export const outstandingRowSchema = z.object({
   paid: z.number().int().min(0),
   sisa: z.number().int().min(1),
   paymentStatus: z.enum(['belum_bayar', 'sebagian', 'lunas']),
+  /** Tandai data lokal (Dexie, belum tersinkron) vs backend. */
+  fromLocal: z.boolean().optional(),
 })
 
 // ---- Admin ----

@@ -11,7 +11,7 @@ export interface HouseRow {
   rt: string
   gang: string
   addressNote: string | null
-  collectorId: string
+  collectorId?: string | null
   defaultFee: number
   /** "YYYY-MM-DD" atau null (belum berjadwal) — string ISO date, aman dibandingkan leksikal. */
   nextDueDate: string | null
@@ -19,20 +19,23 @@ export interface HouseRow {
   isActive: boolean
   deletedAt: string | null
   updatedAt: string
+  routeOrder?: number | null
 }
 
 export interface SkipRow {
   id: string
+  recordId?: string
   skipDate: string
   reason: string
   source?: string
   adjustmentId?: string | null
+  createdAt?: string
 }
 
 export interface PickupRow {
   id: string
   houseId: string
-  collectorId: string
+  collectorId?: string | null
   dueDate: string
   pickupStatus: 'belum_diambil' | 'sudah_diambil'
   pickedAt: string | null

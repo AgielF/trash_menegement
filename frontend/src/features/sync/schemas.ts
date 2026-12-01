@@ -7,11 +7,11 @@ import { z } from 'zod'
 
 export const syncHouseSchema = z.object({
   id: z.string().min(1),
-  ownerName: z.string(),
+  ownerName: z.string().min(1),
   rt: z.string(),
   gang: z.string(),
   addressNote: z.string().nullable(),
-  collectorId: z.string().min(1),
+  collectorId: z.string().nullable().optional(),
   defaultFee: z.number().int().min(0),
   nextDueDate: z.string().nullable(),
   intervalDays: z.number().int().min(1),
@@ -25,12 +25,13 @@ export const syncSkipSchema = z.object({
   recordId: z.string().min(1),
   skipDate: z.string(),
   reason: z.string(),
+  createdAt: z.string().optional(),
 })
 
 export const syncPickupSchema = z.object({
   id: z.string().min(1),
   houseId: z.string().min(1),
-  collectorId: z.string().min(1),
+  collectorId: z.string().nullable().optional(),
   dueDate: z.string(),
   pickupStatus: z.enum(['belum_diambil', 'sudah_diambil']),
   pickedAt: z.string().nullable(),
@@ -40,7 +41,7 @@ export const syncPickupSchema = z.object({
   house: z
     .object({
       id: z.string().min(1),
-      ownerName: z.string(),
+      ownerName: z.string().min(1),
       rt: z.string(),
       gang: z.string(),
       addressNote: z.string().nullable(),

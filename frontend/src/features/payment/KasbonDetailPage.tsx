@@ -83,6 +83,11 @@ export function KasbonDetailPage({ houseId, ownerName }: PaymentSectionProps): R
                     >
                       {statusLabel(row.paymentStatus)}
                     </p>
+                    {row.fromLocal === true ? (
+                      <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        ☁ Belum Sinkron
+                      </span>
+                    ) : null}
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] uppercase tracking-wide text-neutral-500">Sisa</p>

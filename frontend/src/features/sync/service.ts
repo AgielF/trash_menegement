@@ -2,6 +2,7 @@ import { ApiError, http, request } from '@/shared/api/http'
 import { db } from '@/shared/db/db'
 import type { OutboxItem } from '@/shared/db/db'
 import { pullResponseSchema, pushResponseSchema, type PushResponse } from './schemas'
+import { showGlobalToast } from '@/shared/components/ui/toast-constants'
 import { create } from 'zustand'
 
 /**
@@ -34,6 +35,8 @@ function setSync(partial: Partial<SyncState>): void {
 const LAST_SYNC_KEY = 'lastSyncedAt'
 
 export async function runPull(): Promise<void> {
+  // Jika sebelumnya ada error sinkronisasi, JANGAN diam-diam menimpa status UI.
+  if (useSyncStore.getState().lastError !== null) return
   try {
     setSync({ lastError: null })
     const stored = await db.meta.get(LAST_SYNC_KEY)
@@ -45,56 +48,87 @@ export async function runPull(): Promise<void> {
       },
       pullResponseSchema,
     )
+    // Anti-overwrite: catat perubahan lokal `pending` di outbox.
+    const pendingOutbox = await db.outbox.where('status').equals('pending').toArray()
     await db.transaction('rw', db.houses, db.pickups, db.meta, async () => {
       for (const house of response.houses) {
-        const local = await db.houses.get(house.id)
-        if (local === undefined || local.updatedAt <= house.updatedAt) {
-          await db.houses.put(house)
-        }
+        // Jangan bandingkan `updatedAt`; client = source of truth, server = kebenaran setelah pull.
+        await db.houses.put(house)
       }
       for (const pickup of response.pickups) {
+        // Jika ada perubahan lokal `pending` untuk record ini, JANGAN timpa dengan server.
+        if (hasPendingLocalChange(pendingOutbox, pickup.id)) continue
         const local = await db.pickups.get(pickup.id)
-        if (local === undefined || local.updatedAt <= pickup.updatedAt) {
+        // Jangan bandingkan `updatedAt`; tarik data server apa adanya.
+        {
           const house = await db.houses.get(pickup.houseId)
-          await db.pickups.put({
-            ...pickup,
-            house:
-              pickup.house ??
-              (house !== undefined
-                ? {
-                    id: house.id,
-                    ownerName: house.ownerName,
-                    rt: house.rt,
-                    gang: house.gang,
-                    addressNote: house.addressNote,
-                  }
-                : (local?.house ?? {
-                    id: pickup.houseId,
-                    ownerName: '',
-                    rt: '',
-                    gang: '',
-                    addressNote: null,
-                  })),
-          })
+          // Hydrate `house`; JANGAN simpan record tanpa rumah valid / ownerName kosong.
+          const resolvedHouse =
+            pickup.house ??
+            (house !== undefined
+              ? {
+                  id: house.id,
+                  ownerName: house.ownerName,
+                  rt: house.rt,
+                  gang: house.gang,
+                  addressNote: house.addressNote,
+                  routeOrder: house.routeOrder,
+                }
+              : local?.house)
+          if (
+            resolvedHouse === undefined ||
+            typeof resolvedHouse.ownerName !== 'string' ||
+            resolvedHouse.ownerName.trim() === '' ||
+            (house !== undefined && house.deletedAt !== null)
+          ) {
+            continue
+          }
+          await db.pickups.put({ ...pickup, house: resolvedHouse })
         }
       }
       // Simpan watermark baik pada sync pertama maupun sync inkremental.
       await db.meta.put({ key: LAST_SYNC_KEY, value: response.serverTime })
     })
     setSync({ lastPulledAt: response.serverTime })
+    await cleanupInvalidLocalPickups()
   } catch {
     // Catch galat sinkron secara diam: layar tetap menyaji data Dexie.
     setSync({ lastError: 'Sinkronisasi gagal — melanjutkan mode offline.' })
   }
 }
 
+/** Bersihkan `db.pickups` lokal tanpa rumah valid / ownerName kosong (data anomali). */
+export async function cleanupInvalidLocalPickups(): Promise<void> {
+  const pickups = await db.pickups.toArray()
+  const invalidIds = pickups
+    .filter((p) => typeof p.house.ownerName !== 'string' || p.house.ownerName.trim() === '')
+    .map((p) => p.id)
+  if (invalidIds.length === 0) return
+  await db.pickups.bulkDelete(invalidIds)
+}
+
+/** Apakah outbox `pending` memuat perubahan untuk `PickupRecord` id ini? */
+function hasPendingLocalChange(outbox: readonly OutboxItem[], pickupId: string): boolean {
+  const prefix = `/pickups/${pickupId}/`
+  return outbox.some((item) => item.status === 'pending' && item.url.startsWith(prefix))
+}
+
 /** Push snapshot lokal ke POST /sync/push; server menyelesaikan idempotensi/konflik. */
 export async function pushLocalSnapshot(): Promise<PushResponse> {
-  const [houses, pickups, payments] = await Promise.all([
+  const [houses, pickups, payments, pendingOutbox] = await Promise.all([
     db.houses.toArray(),
     db.pickups.toArray(),
     db.payments.toArray(),
+    db.outbox.where('status').equals('pending').toArray(),
   ])
+  // Jangan kirim snapshot untuk record yang masih `pending` di outbox;
+  // `runPush` (REST outbox) + `runPull` yang menyelaraskan. Hanya kirim data bersih.
+  const cleanPickups = pickups.filter(
+    (pickup) =>
+      !hasPendingLocalChange(pendingOutbox, pickup.id) &&
+      // Buang data cacat `belum_diambil` + `bagsCount===0`.
+      !(pickup.pickupStatus === 'belum_diambil' && (pickup.bagsCount ?? 0) === 0),
+  )
   return request(
     {
       method: 'POST',
@@ -112,7 +146,7 @@ export async function pushLocalSnapshot(): Promise<PushResponse> {
           isActive: house.isActive,
           updatedAt: house.updatedAt,
         })),
-        pickups: pickups.map((pickup) => ({
+        pickups: cleanPickups.map((pickup) => ({
           id: pickup.id,
           houseId: pickup.houseId,
           dueDate: pickup.dueDate,
@@ -138,11 +172,17 @@ export async function pushLocalSnapshot(): Promise<PushResponse> {
   )
 }
 
+/** Error karena ID tidak ditemukan di server (stale ID, mis. setelah re-seed DB). */
+function isStaleIdError(error: ApiError): boolean {
+  return error.status === 404 || error.status === 422
+}
+
 /** Keluarkan satu item outbox; return true bila perlu berhenti (jaringan/gagal-tetap). */
 async function flushOne(item: OutboxItem): Promise<boolean> {
   if (item.status === 'failed') {
-    // Item gagal permanen menunggu tinjauan manusia, jangan diulang diam-diam.
-    return true
+    // Item gagal lama tidak boleh nyangkut: keluarkan dari outbox.
+    await db.outbox.delete(item.clientRef)
+    return false
   }
   try {
     await db.outbox.update(item.clientRef, { status: 'sending' })
@@ -151,12 +191,19 @@ async function flushOne(item: OutboxItem): Promise<boolean> {
     return false // lanjut ke item berikutnya
   } catch (error: unknown) {
     if (error instanceof ApiError && error.status !== null) {
-      // Galat bisnis dari server: tandai permanen agar konflik terlihat pengguna.
-      await db.outbox.update(item.clientRef, {
-        status: 'failed',
-        attempts: item.attempts + 1,
-        lastError: error.message,
-      })
+      // ID basi (data rumah/pengambilan sudah tidak ada, mis. DB di-reset):
+      // tidak akan pernah bisa disinkronkan → keluarkan dari outbox + beri tahu.
+      if (isStaleIdError(error)) {
+        await db.outbox.delete(item.clientRef)
+        setSync({ lastError: `Gagal Sinkronisasi: ${error.message}` })
+        showGlobalToast(`Gagal sinkronisasi: ${error.message}`, 'error')
+        return false
+      }
+      // Galat bisnis/konflik lain (mis. 403/400): JANGAN biarkan nyangkut;
+      // keluarkan dari outbox + tampilkan error; runPull tidak menimpa diam-diam.
+      await db.outbox.delete(item.clientRef)
+      setSync({ lastError: `Gagal Sinkronisasi: ${error.message}` })
+      showGlobalToast(`Gagal sinkronisasi: ${error.message}`, 'error')
       return false
     }
     // Jaringan bermasalah: berhenti di item ini, coba lagi nanti.
@@ -168,6 +215,9 @@ export async function runPush(): Promise<void> {
   if (useSyncStore.getState().syncing) return
   setSync({ syncing: true, lastError: null })
   try {
+    // Bersihkan antrean 'failed' lama (mis. konflik sebelumnya) supaya tidak nyangkut.
+    const failedKeys = await db.outbox.where('status').equals('failed').primaryKeys()
+    await db.outbox.bulkDelete(failedKeys)
     const items = await db.outbox.orderBy('createdAt').toArray()
     for (const item of items) {
       const shouldStop = await flushOne(item)

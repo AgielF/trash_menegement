@@ -43,10 +43,17 @@ export function KasbonPage(): React.ReactElement {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="truncate text-sm font-bold text-neutral-900">{house.ownerName}</h2>
+                  <h2 className="truncate text-sm font-bold text-neutral-900">
+                    {house.ownerName || '(Tanpa Nama)'}
+                  </h2>
                   <p className="text-xs text-neutral-600">
                     RT {house.rt} · Gang {house.gang} · {String(house.recordCount)} catatan
                   </p>
+                  {house.pendingSync === true ? (
+                    <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      ☁ Belum Sinkron
+                    </span>
+                  ) : null}
                 </div>
                 <p className="shrink-0 text-right text-sm font-bold text-status-kasbon">
                   {formatRupiah(house.sisaEstimate)}
