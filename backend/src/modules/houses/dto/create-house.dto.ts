@@ -10,7 +10,7 @@ import {
 
 export class CreateHouseDto {
   @IsString()
-  @IsNotEmpty({ message: 'Nama pemilik tidak boleh kosong' })
+  @IsNotEmpty({ message: 'Nama pemilik wajib diisi' })
   ownerName: string;
 
   @IsString()

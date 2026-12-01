@@ -111,6 +111,12 @@ export function useCreateHouse(
   async function submit(): Promise<boolean> {
     setBusy(true)
     setError(null)
+    // Nama pemilik wajib; jangan kirim request dengan kosong.
+    if (form.ownerName.trim() === '') {
+      setError('Nama pemilik tidak boleh kosong')
+      setBusy(false)
+      return false
+    }
     const intervalDays = Number(form.intervalDays)
     if (!Number.isInteger(intervalDays) || intervalDays < 1) {
       setError('Interval harus bilangan bulat minimal 1 hari.')

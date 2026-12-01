@@ -5,11 +5,13 @@ import {
   IsString,
   Min,
   IsUUID,
+  IsNotEmpty,
 } from 'class-validator';
 
 export class UpdateHouseDto {
   @IsString()
   @IsOptional()
+  @IsNotEmpty({ message: 'Nama pemilik wajib diisi' })
   ownerName?: string;
 
   @IsString()
