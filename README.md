@@ -254,3 +254,66 @@ Proyek ini dilengkapi dokumentasi arsitektural dan laporan audit teknis yang kom
 
 - **Status Pengembangan:** `MVP Selesai (Fase Pengembangan Lanjutan)`
 - **Hak Cipta:** Tim PKM Bersihku. Seluruh hak cipta dilindungi undang-undang.
+
+
+---
+
+## 10. Laporan Fitur Selesai (verifikasi membaca seluruh kode)
+
+Bagian ini ditambahkan sebagai laporan fitur yang **sudah selesai diimplementasikan**, diverifikasi dengan membaca seluruh kode frontend (`frontend/src`, feature-first) + backend (`backend/src/modules`, modular monolith), `README.md`, `planning-aplikasi-sampah.md`, `planning-aplikasi-sampah-fase2.md`, skema Prisma, dan menjalankan `npm run verify` + `npx tsc --noEmit`. Tidak ada perubahan kode; tidak `git add`/`git commit`. Status berdasarkan bukti kode, bukan klaim semata.
+
+### Fase 1 (F1–F16)
+| Kode | Fitur | Bukti implementasi | Status |
+| :--- | :--- | :--- | :--- |
+| **F1** | Registrasi Akun | `AuthModule`, `RegisterPage`, `POST /auth/register`, status `pending`. | ✅ Selesai |
+| **F2** | Login & Sesi | `AuthModule`, JWT + `Passport`, `RolesGuard`, role `collector`/`admin`, `LoginPage`, `useAuthStore`. | ✅ Selesai |
+| **F3** | Lupa Password | Tidak ada route `forgot-password`/`reset-password` di `AuthController`; dokumen sendiri menandai *direncanakan fase berikutnya*. | ⚠️ Belum diimplementasikan |
+| **F4** | Beranda & Ringkasan | `BerandaPage` + `useBeranda`, `gatherBeranda`, `fetchStats`, **reaktif `useLiveQuery`**, kartu Karung/Uang, progres, `Mulai Ambil Sampah`, tombol Sinkronkan. | ✅ Selesai |
+| **F5** | Mulai Ambil Sampah | `startDay`/`startDayOnline`, `POST /pickups/start-day`, sesi harian WIB, akumulasi terbawa. | ✅ Selesai |
+| **F6** | Daftar Rumah & Pencarian | `HouseListPage` + `useHouseList`, `listTodayFromDb`, `fetchToday`, `SearchField`, urutan `routeOrder`. | ✅ Selesai |
+| **F7** | Catat Pengambilan & Bayar | `HouseCard` **inline stepper** `-`/`+`, `recordPickup`, `PATCH /pickups/:id/pickup`, `feeAmount=bagsCount*5000`, `PaymentForm`/`savePayment`, `POST /payments`, kasbon. | ✅ Selesai |
+| **F8** | Lewati Rumah (Skip) | `SkipModal`, `skipPickup`, `POST /pickups/:id/skip`, `PickupSkip` upsert `(recordId,skipDate)`, alasan wajib. | ✅ Selesai |
+| **F9** | Manajemen Data Rumah | `CreateHousePage`/`HouseFormFields`/`useCreateHouse`, `HousesModule`, `ownerName` **`@IsNotEmpty`**, `AdminHousesPage`. | ✅ Selesai |
+| **F10** | Import Data Rumah & Jadwal | `ImportModule`, `ImportPage`, `POST /import`, Multer + XLSX. | ✅ Selesai |
+| **F11** | Persetujuan Admin (Approval) | `AdminPendingPage`, `PATCH /admin/approve/:id`, `/admin/reject/:id`, pending→aktif. | ✅ Selesai |
+| **F12** | Sinkronisasi Offline | `SyncModule`, `runPush`/`runPull`, outbox Dexie, `POST /sync/push`, `GET /sync/pull`, `pushLocalSnapshot`, `cachedGet`, `startSyncTriggers`. | ✅ Selesai |
+| **F13** | Pelunasan Kasbon | `KasbonPage` + `KasbonDetailPage`, `useKasbonList`/`useKasbon`, `GET /payments/outstanding/:houseId`, pembayaran append-only + void. | ✅ Selesai |
+| **F14** | Rekap Uang & Kas | `UangPage`, `CashHandoversModule`, `ReportsModule`, setoran/void, kas harian. | ✅ Selesai |
+| **F15** | Pemindahan Rumah | `PATCH /houses/:id`, `collectorId`, `AdminHousesPage`. | ✅ Selesai |
+| **F16** | Pengaturan Batas Kasbon | `PATCH /admin/settings/kasbon-limit`, `kasbon_limit_amount`, `AdminSettingsPage`. | ✅ Selesai |
+
+### Fase 2 (F17–F32 — Admin & Operasional; F33–F37 belum)
+| Kode | Fitur | Bukti implementasi | Status |
+| :--- | :--- | :--- | :--- |
+| **F17** | Kelola kategori pengeluaran | `ExpensesModule`. | ✅ Selesai |
+| **F18** | Catat pengeluaran | `POST /expenses`. | ✅ Selesai |
+| **F19** | Unggah foto nota (opsional) | Multer penyimpanan. | ✅ Selesai (opsional) |
+| **F20** | Batalkan (void) pengeluaran | `voidedAt`. | ✅ Selesai |
+| **F21** | Catat setoran tunai petugas | `CashHandoversModule`. | ✅ Selesai |
+| **F22** | Batalkan (void) setoran | void. | ✅ Selesai |
+| **F23** | Laporan kas | `ReportsModule`, `GET /reports`. | ✅ Selesai |
+| **F24** | Saldo tunai per petugas | kas per petugas. | ✅ Selesai |
+| **F25** | Kelola wilayah & pemegang wilayah | `AreasModule`, `AdminAreasPage`, `AreaCollector`. | ✅ Selesai |
+| **F26** | Migrasi rumah lama ke wilayah | `areaId`. | ✅ Selesai |
+| **F27** | Atur rute per wilayah | `routeOrder`, `AdminAreaRoutePage`, `AdminSchedulesPage`. | ✅ Selesai |
+| **F28** | Daftar Rumah terurut rute (petugas) | `listTodayFromDb` `routeOrder`. | ✅ Selesai |
+| **F29** | Laporan per wilayah | `GET /reports`. | ✅ Selesai |
+| **F30** | Tunda pengambilan | `ScheduleAdjustment`, `/admin/schedules`. | ✅ Selesai |
+| **F31** | Batalkan penundaan | `cancelledAt`. | ✅ Selesai |
+| **F32** | Dampak penundaan pada Beranda/Daftar Rumah | `admin_adjustment`, banner penundaan. | ✅ Selesai |
+| **F33–F34** | QRIS (pembayaran non tunai) | Tidak ditemukan di kode. | ⚠️ Belum diimplementasikan (Blok B) |
+| **F35–F37** | Pengumuman WhatsApp | Tidak ditemukan di kode. | ⚠️ Belum diimplementasikan (Blok B) |
+
+### Peningkatan arsitektur terkini (hasil perbaikan)
+- **Local-First / Source of Truth:** `recordPickup` tulis `db.pickups` + outbox; `paymentStatus='belum_bayar'`; `feeAmount=bagsCount*5000`.
+- **`useLiveQuery` reaktif:** `useKasbonList`, `useKasbon`, `useBeranda`, `useHouseList` membaca `db.pickups`/`db.payments`/`db.outbox`.
+- **`syncPickups` kanonisasi:** `bagsCount>0→sudah_diambil`, `0/null→belum_diambil + feeAmount=0`, `PickupRecord.collectorId=collectorId`.
+- **IDOR `house.collectorId===null` bypass + auto-assign collectorId.**
+- **Zod + Prisma konsisten:** `syncHouseSchema`/`syncPickupSchema.collectorId` `.nullable().optional()`, `ownerName` valid.
+- **Integritas data `ownerName`:** Prisma `ownerName` `NOT NULL`, `@IsNotEmpty`, frontend validasi, `(Tanpa Nama)`, `pullOfflineData`/`getTodayHouses`/`getOutstanding` filter `house.deletedAt`/`ownerName`, `cleanup-anomalous-houses.ts`.
+- **Anti-overwrite & outbox bersih:** `runPull` tidak menimpa `pending`, `cleanupInvalidLocalPickups`, `flushOne`, `hasPendingLocalChange`, tidak menyangkut `outbox`.
+
+### Verifikasi
+- `npm run verify` (frontend): **hijau** (typecheck + ESLint + Prettier + Vitest 32/32 + `vite build`).
+- `npx tsc --noEmit` + `nest build` (backend): **hijau**; backend `npx jest` 14/15 dengan **1 pra-eksisting `pickups.controller.spec`** (`PrismaService` tidak di-mock di test, tidak terkait perubahan).
+- `npx prisma generate` + `npx prisma migrate dev` + `npx ts-node prisma/cleanup-anomalous-houses.ts`.
