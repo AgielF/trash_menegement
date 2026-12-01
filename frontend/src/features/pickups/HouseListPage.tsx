@@ -8,8 +8,8 @@ import { BackButton } from '@/shared/components/ui/BackButton'
 import { SearchField } from '@/shared/components/ui/SearchField'
 import { useNavigate } from 'react-router-dom'
 import { APP_PATHS } from '@/config/routes'
-import { PickupModal } from './components/PickupModal'
 import { SkipModal } from './components/SkipModal'
+import { useToast } from '@/shared/components/ui/toast-constants'
 
 /**
  * F6/F7/F8 — Daftar Rumah petugas:
@@ -19,7 +19,7 @@ import { SkipModal } from './components/SkipModal'
  * - Banner penundaan: jika ada rumah yang ditunda admin hari ini, tampilkan banner peringatan.
  * - Filter progres: rumah yang ditunda admin dikecualikan dari daftar aktif.
  * - Kartu: warna status dari config/status.ts (abu/hijau/merah/kuning/koral).
- * - F7: klik kartu → dialog isi jumlah karung → PATCH /pickups/:id/pickup.
+ * - F7: stepper karung inline di kartu → "Simpan Pengambilan" → PATCH /pickups/:id/pickup.
  * - F8: tombol Skip pada kartu belum diambil → dialog alasan wajib →
  *   POST /pickups/:id/skip. Keduanya offline-first (Dexie + outbox).
  */
@@ -39,9 +39,40 @@ export function HouseListPage(): React.ReactElement {
     recordPickup,
     skipPickup,
   } = useHouseList()
-  const [actionRecord, setActionRecord] = useState<PickupRow | null>(null)
   const [skipRecord, setSkipRecord] = useState<PickupRow | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
+  const [sacksCount, setSacksCount] = useState<Record<string, number>>({})
+  const { showToast } = useToast()
+
+  function setSacksForHouse(houseId: string, count: number): void {
+    const safe = Number.isSafeInteger(count) && count > 0 ? count : 0
+    setSacksCount((prev) => ({ ...prev, [houseId]: safe }))
+  }
+
+  function openSkipDialog(houseId: string): void {
+    const row = filtered.find((r) => r.id === houseId)
+    if (row === undefined) return
+    setDialogError(null)
+    setSkipRecord(row)
+  }
+
+  async function handleSavePickup(houseId: string, passedCount: number): Promise<void> {
+    const row = filtered.find((r) => r.id === houseId)
+    if (row === undefined) return
+    // Pakai nilai stepper terbaru dari state, bukan default 0.
+    const jumlahKarung = sacksCount[houseId] ?? passedCount
+    if (!Number.isSafeInteger(jumlahKarung) || jumlahKarung <= 0) return
+    // eslint-disable-next-line no-console
+    console.log('Menyimpan pickup:', { houseId, bagsCount: jumlahKarung })
+    try {
+      await recordPickup(row, jumlahKarung)
+      setSacksCount((prev) => ({ ...prev, [houseId]: 0 }))
+      await refresh()
+      showToast(`Pengambilan ${jumlahKarung.toString()} karung tercatat.`, 'success')
+    } catch (caught: unknown) {
+      showToast(caught instanceof Error ? caught.message : 'Gagal menyimpan.', 'error')
+    }
+  }
 
   const today = todayKey()
   const firstAdjustmentSkip = adminAdjustments[0]?.skips.find((s) => s.skipDate === today)
@@ -63,7 +94,7 @@ export function HouseListPage(): React.ReactElement {
         />
       </header>
 
-      <main className="flex flex-col gap-3 px-4 py-4">
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4">
         {canAddHouse ? (
           <div className="flex justify-end">
             <button
@@ -120,66 +151,41 @@ export function HouseListPage(): React.ReactElement {
             Belum ada rumah hari ini. Coba mulai hari lewat tombol Mulai Ambil Sampah di Beranda.
           </p>
         ) : (
-          filtered.map((row) => {
-            const skippedToday = row.skips.some((skip) => skip.skipDate === today)
-            return (
-              <div key={row.id} className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDialogError(null)
-                    setActionRecord(row)
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((row) => {
+              const todaySkip = row.skips.find((skip) => skip.skipDate === today)
+              const skippedToday = todaySkip !== undefined
+              return (
+                <HouseCard
+                  key={row.id}
+                  house={{
+                    id: row.id,
+                    ownerName: row.house.ownerName,
+                    rt: row.house.rt,
+                    gang: row.house.gang,
+                    pickupStatus: row.pickupStatus,
+                    paymentStatus: row.paymentStatus,
+                    skippedToday,
+                    skipInfo:
+                      todaySkip !== undefined
+                        ? { reason: todaySkip.reason, createdAt: todaySkip.createdAt }
+                        : undefined,
+                    pendingSync: pendingRecordIds.has(row.id),
+                    routeOrder: row.house.routeOrder,
                   }}
-                  aria-label={`Buka detail pengambilan ${row.house.ownerName}`}
-                  className="w-full text-left focus-visible:ring-2 focus-visible:ring-action"
-                >
-                  <HouseCard
-                    house={{
-                      id: row.id,
-                      ownerName: row.house.ownerName,
-                      rt: row.house.rt,
-                      gang: row.house.gang,
-                      pickupStatus: row.pickupStatus,
-                      paymentStatus: row.paymentStatus,
-                      skippedToday,
-                      pendingSync: pendingRecordIds.has(row.id),
-                      routeOrder: row.house.routeOrder,
-                    }}
-                  />
-                </button>
-                {row.pickupStatus === 'belum_diambil' && !skippedToday ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDialogError(null)
-                      setSkipRecord(row)
-                    }}
-                    className="absolute right-3 bottom-2.5 rounded-full bg-white px-3 py-1 text-xs font-bold text-brand shadow-sm focus-visible:ring-2 focus-visible:ring-action"
-                  >
-                    Skip
-                  </button>
-                ) : null}
-              </div>
-            )
-          })
+                  sacksCount={sacksCount[row.id] ?? 0}
+                  onSacksChange={setSacksForHouse}
+                  onSavePickup={(houseId, jumlahKarung) => {
+                    void handleSavePickup(houseId, jumlahKarung)
+                  }}
+                  onSkip={openSkipDialog}
+                />
+              )
+            })}
+          </div>
         )}
       </main>
 
-      {actionRecord !== null ? (
-        <PickupModal
-          key={`pickup-${actionRecord.id}`}
-          record={actionRecord}
-          recordPickup={recordPickup}
-          onClose={() => {
-            setActionRecord(null)
-          }}
-          onDone={() => {
-            void refresh()
-          }}
-          onErrorSetter={setDialogError}
-          error={dialogError}
-        />
-      ) : null}
       {skipRecord !== null ? (
         <SkipModal
           key={`skip-${skipRecord.id}`}
