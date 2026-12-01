@@ -171,7 +171,7 @@ export function AdminHousesPage(): React.ReactElement {
                     return (
                       <tr key={house.id} className="border-t border-neutral-100 align-top">
                         <td className="px-4 py-3 font-semibold text-neutral-900">
-                          {house.ownerName}
+                          {house.ownerName || '(Tanpa Nama)'}
                         </td>
                         <td className="px-4 py-3 text-neutral-700">
                           <span className="block">{formatRtLabel(house.rt)}</span>
@@ -234,7 +234,9 @@ export function AdminHousesPage(): React.ReactElement {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-neutral-900">{house.ownerName}</p>
+                      <p className="font-semibold text-neutral-900">
+                        {house.ownerName || '(Tanpa Nama)'}
+                      </p>
                       <p className="text-sm text-neutral-700">
                         {formatRtLabel(house.rt)} · {house.gang}
                       </p>
@@ -283,7 +285,7 @@ export function AdminHousesPage(): React.ReactElement {
       {houseToDelete !== null ? (
         <Dialog
           title="Konfirmasi Hapus"
-          subtitle={`Nonaktifkan rumah milik ${houseToDelete.ownerName}?`}
+          subtitle={`Nonaktifkan rumah milik ${houseToDelete.ownerName || '(Tanpa Nama)'}?`}
           onClose={() => {
             setHouseToDelete(null)
           }}
