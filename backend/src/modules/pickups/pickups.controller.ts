@@ -9,6 +9,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PickupsService } from './pickups.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -17,7 +19,7 @@ import { SkipRecordDto } from './dto/skip-record.dto';
 import { StatsQueryDto } from './dto/stats-query.dto';
 import { getTodayWib } from '../../common/utils/wib-date.util';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('pickups')
 export class PickupsController {
   constructor(
@@ -33,6 +35,12 @@ export class PickupsController {
   @Get('today')
   getTodayHouses(@CurrentUser('id') collectorId: string) {
     return this.pickupsService.getTodayHouses(collectorId);
+  }
+
+  @Roles('collector')
+  @Get('my-schedule')
+  getMySchedule(@CurrentUser('id') collectorId: string) {
+    return this.pickupsService.getMySchedule(collectorId);
   }
 
   @Get('today/admin-adjustments')

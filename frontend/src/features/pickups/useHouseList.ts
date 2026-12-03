@@ -11,11 +11,12 @@ import {
   recordPickup as savePickup,
   skipPickup as saveSkip,
 } from './service'
+import type { TodayPickup } from './schemas'
 
 export interface UseHouseListResult {
   rows: readonly PickupRow[]
   filtered: readonly PickupRow[]
-  adminAdjustments: readonly PickupRow[]
+  adminAdjustments: readonly TodayPickup[]
   pendingRecordIds: ReadonlySet<string>
   query: string
   setQuery: (query: string) => void
@@ -29,7 +30,7 @@ export interface UseHouseListResult {
 const EMPTY_ROWS: readonly PickupRow[] = []
 
 export function useHouseList(): UseHouseListResult {
-  const [adminAdjustments, setAdminAdjustments] = useState<PickupRow[]>([])
+  const [adminAdjustments, setAdminAdjustments] = useState<TodayPickup[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
@@ -42,16 +43,25 @@ export function useHouseList(): UseHouseListResult {
   useEffect(() => {
     const cancelled = { value: false }
     void (async () => {
+      // sinkronisasi awal ditangani App.tsx (startSyncTriggers); di sini hanya baca/merge lokal.
       try {
         const remote = await fetchToday()
-        await cacheTodayRows(remote)
-        if (!cancelled.value) setOffline(false)
+        let adminAdj: readonly TodayPickup[] | undefined
+        let adjustmentFetchSucceeded = false
+        try {
+          adminAdj = await fetchAdminAdjustments()
+          adjustmentFetchSucceeded = true
+        } catch (caught: unknown) {
+          console.warn('[pickups] gagal memuat penundaan terbaru:', caught)
+        }
+        await cacheTodayRows(remote, adminAdj)
+        if (cancelled.value) return
+        if (adjustmentFetchSucceeded) setAdminAdjustments([...(adminAdj ?? [])])
+        setOffline(false)
       } catch (error) {
         if (!cancelled.value) setOffline(!(error instanceof ApiError && error.status !== null))
       }
-      const adminAdj = await fetchAdminAdjustments().catch(() => [] as readonly PickupRow[])
       if (cancelled.value) return
-      setAdminAdjustments(adminAdj as PickupRow[])
       setLoading(false)
     })()
     return () => {
@@ -60,9 +70,16 @@ export function useHouseList(): UseHouseListResult {
   }, [])
 
   async function refresh(): Promise<void> {
-    // `rows`/`pendingRecordIds` reaktif via useLiveQuery; segarkan admin saja.
-    const adminAdj = await fetchAdminAdjustments().catch(() => [] as readonly PickupRow[])
-    setAdminAdjustments(adminAdj as PickupRow[])
+    // tidak runPull di sini (cegah banjir 429); pull di App.tsx / tombol Sinkronkan.
+    try {
+      const remote = await fetchToday()
+      const adminAdj = await fetchAdminAdjustments()
+      await cacheTodayRows(remote, adminAdj)
+      setAdminAdjustments([...adminAdj])
+      setOffline(false)
+    } catch (caught: unknown) {
+      if (!(caught instanceof ApiError && caught.status !== null)) setOffline(true)
+    }
   }
 
   const filtered = useMemo(() => {

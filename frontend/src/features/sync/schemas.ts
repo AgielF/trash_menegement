@@ -25,6 +25,9 @@ export const syncSkipSchema = z.object({
   recordId: z.string().min(1),
   skipDate: z.string(),
   reason: z.string(),
+  /** 'petugas' | 'admin_adjustment'; ikut disimpan ke Dexie SkipRow. */
+  source: z.string().optional(),
+  adjustmentId: z.string().nullable().optional(),
   createdAt: z.string().optional(),
 })
 

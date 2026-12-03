@@ -1,42 +1,34 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { APP_PATHS } from '@/config/routes'
 import { ApiError } from '@/shared/api/http'
 import { Button } from '@/shared/components/ui/Button'
 import { CurvedHeader } from '@/shared/components/ui/CurvedHeader'
 import { TextField } from '@/shared/components/ui/TextField'
+import { VoidReasonDialog } from '@/shared/components/ui/VoidReasonDialog'
 import { useToast } from '@/shared/components/ui/toast-constants'
-import { getTodayWib, toWibDateString } from '@/shared/lib/date'
+import { formatWibDateLabel, formatWibTime, getTodayWib, toWibDateString } from '@/shared/lib/date'
+import { ExpenseTab } from './finance/ExpenseTab'
+import { PurchasesByItem } from './finance/PurchasesByItem'
 import {
   createCashHandover,
-  createExpense,
   fetchCashHandovers,
   fetchCashReport,
   fetchCollectorBalances,
   fetchExpenseCategories,
-  fetchExpenses,
   fetchFinanceCollectors,
   saveExpenseCategory,
   setExpenseCategoryActive,
   voidCashHandover,
-  voidExpense,
   type CashHandover,
   type CashReport,
   type CollectorBalance,
-  type Expense,
   type ExpenseCategory,
   type FinanceCollector,
 } from './financeApi'
 
 const TAB_LABELS = ['Pengeluaran', 'Kategori', 'Setoran Tunai', 'Laporan Kas'] as const
 type FinanceTab = (typeof TAB_LABELS)[number]
-interface ExpenseItemDraft {
-  itemName: string
-  quantity: string
-  unit: string
-  unitPrice: string
-}
-const EMPTY_ITEM: ExpenseItemDraft = { itemName: '', quantity: '1', unit: 'pcs', unitPrice: '' }
 
 const rupiah = (amount: number): string => `Rp ${amount.toLocaleString('id-ID')}`
 const today = (): string => toWibDateString(getTodayWib())
@@ -46,7 +38,6 @@ export function AdminFinancePage(): React.ReactElement {
   const { showToast } = useToast()
   const [tab, setTab] = useState<FinanceTab>('Pengeluaran')
   const [categories, setCategories] = useState<ExpenseCategory[]>([])
-  const [expenses, setExpenses] = useState<Expense[]>([])
   const [collectors, setCollectors] = useState<FinanceCollector[]>([])
   const [handovers, setHandovers] = useState<CashHandover[]>([])
   const [balances, setBalances] = useState<CollectorBalance[]>([])
@@ -54,93 +45,82 @@ export function AdminFinancePage(): React.ReactElement {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [categoryId, setCategoryId] = useState('')
   const [categoryName, setCategoryName] = useState('')
   const [categoryKind, setCategoryKind] = useState<ExpenseCategory['kind']>('operasional')
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null)
-  const [expenseDate, setExpenseDate] = useState(today)
-  const [expenseAmount, setExpenseAmount] = useState('')
-  const [description, setDescription] = useState('')
-  const [vendorName, setVendorName] = useState('')
-  const [items, setItems] = useState<ExpenseItemDraft[]>([{ ...EMPTY_ITEM }])
   const [collectorId, setCollectorId] = useState('')
   const [handoverAmount, setHandoverAmount] = useState('')
   const [handoverDate, setHandoverDate] = useState(today)
   const [handoverNote, setHandoverNote] = useState('')
   const [reportStart, setReportStart] = useState(today)
   const [reportEnd, setReportEnd] = useState(today)
-
-  const selectedCategory = categories.find((category) => category.id === categoryId)
-  const goodsTotal = useMemo(
-    () =>
-      items.reduce((sum, item) => {
-        const quantity = Number(item.quantity)
-        const unitPrice = Number(item.unitPrice)
-        return Number.isSafeInteger(quantity) && Number.isSafeInteger(unitPrice)
-          ? sum + quantity * unitPrice
-          : sum
-      }, 0),
-    [items],
-  )
+  const [handoverVoidTarget, setHandoverVoidTarget] = useState<CashHandover | null>(null)
+  const [handoverVoidError, setHandoverVoidError] = useState<string | null>(null)
 
   useEffect(() => {
-    let mounted = true
-    void Promise.all([
-      fetchExpenseCategories(),
-      fetchExpenses(),
-      fetchFinanceCollectors(),
-      fetchCashHandovers(),
-      fetchCollectorBalances(),
-      fetchCashReport(today(), today()),
-    ])
-      .then(
-        ([
-          nextCategories,
-          nextExpenses,
-          nextCollectors,
-          nextHandovers,
-          nextBalances,
-          nextReport,
-        ]) => {
-          if (!mounted) return
-          setCategories(nextCategories)
-          setExpenses(nextExpenses)
-          setCollectors(nextCollectors)
-          setHandovers(nextHandovers)
-          setBalances(nextBalances)
-          setReport(nextReport)
-          setCategoryId(nextCategories.find((category) => category.isActive)?.id ?? '')
-          setCollectorId(nextCollectors[0]?.id ?? '')
-        },
-      )
-      .catch((caught: unknown) => {
-        if (mounted)
-          setError(caught instanceof ApiError ? caught.message : 'Gagal memuat data keuangan.')
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
+    const cancelled = { value: false }
+    void (async () => {
+      const [categoriesRes, collectorsRes, handoversRes, balancesRes, reportRes] =
+        await Promise.allSettled([
+          fetchExpenseCategories(),
+          fetchFinanceCollectors(),
+          fetchCashHandovers(),
+          fetchCollectorBalances(),
+          fetchCashReport(today(), today()),
+        ])
+      if (cancelled.value) return
+      // Setiap sumber independen; satu gagal tidak menghapus sumber lain.
+      if (categoriesRes.status === 'fulfilled') setCategories(categoriesRes.value)
+      if (collectorsRes.status === 'fulfilled') {
+        setCollectors(collectorsRes.value)
+        setCollectorId(collectorsRes.value[0]?.id ?? '')
+      }
+      if (handoversRes.status === 'fulfilled') setHandovers(handoversRes.value)
+      if (balancesRes.status === 'fulfilled') setBalances(balancesRes.value)
+      if (reportRes.status === 'fulfilled') setReport(reportRes.value)
+      // Detail error (bukan silent) untuk log & banner.
+      const failures = [
+        ['expense-categories', categoriesRes],
+        ['admin/collectors', collectorsRes],
+        ['cash-handovers', handoversRes],
+        ['reports/collector-balances', balancesRes],
+        ['reports/cash', reportRes],
+      ] as const
+      for (const [name, res] of failures) {
+        if (res.status === 'rejected') {
+          const caught: unknown = res.reason
+          console.error(`[admin/finance] gagal memuat ${name}:`, caught)
+        }
+      }
+      const firstFailure = failures.find(([, res]) => res.status === 'rejected')?.[1]
+      if (firstFailure?.status === 'rejected') {
+        const caught: unknown = firstFailure.reason
+        setError(
+          caught instanceof ApiError ? caught.message : 'Gagal memuat sebagian data keuangan.',
+        )
+      }
+      setLoading(false)
+    })()
     return () => {
-      mounted = false
+      cancelled.value = true
     }
   }, [])
 
   async function reloadFinance(): Promise<void> {
-    const [nextCategories, nextExpenses, nextHandovers, nextBalances] = await Promise.all([
+    const [categoriesRes, handoversRes, balancesRes] = await Promise.allSettled([
       fetchExpenseCategories(),
-      fetchExpenses(),
       fetchCashHandovers(),
       fetchCollectorBalances(),
     ])
-    setCategories(nextCategories)
-    setExpenses(nextExpenses)
-    setHandovers(nextHandovers)
-    setBalances(nextBalances)
-    if (
-      !categoryId ||
-      !nextCategories.some((category) => category.id === categoryId && category.isActive)
-    ) {
-      setCategoryId(nextCategories.find((category) => category.isActive)?.id ?? '')
+    if (categoriesRes.status === 'fulfilled') {
+      setCategories(categoriesRes.value)
+    }
+    if (handoversRes.status === 'fulfilled') setHandovers(handoversRes.value)
+    if (balancesRes.status === 'fulfilled') setBalances(balancesRes.value)
+    for (const res of [categoriesRes, handoversRes, balancesRes]) {
+      if (res.status === 'rejected') {
+        console.error('[admin/finance] reloadFinance gagal:', res.reason)
+      }
     }
   }
 
@@ -184,68 +164,6 @@ export function AdminFinancePage(): React.ReactElement {
     }
   }
 
-  async function submitExpense(): Promise<void> {
-    setError(null)
-    const amount = selectedCategory?.kind === 'barang' ? goodsTotal : Number(expenseAmount)
-    if (!categoryId || !Number.isSafeInteger(amount) || amount <= 0) {
-      setError('Pilih kategori dan masukkan jumlah pengeluaran yang valid.')
-      return
-    }
-    const expenseItems =
-      selectedCategory?.kind === 'barang'
-        ? items.map((item) => ({
-            itemName: item.itemName.trim(),
-            quantity: Number(item.quantity),
-            unit: item.unit.trim(),
-            unitPrice: Number(item.unitPrice),
-          }))
-        : undefined
-    if (
-      expenseItems?.some(
-        (item) => !item.itemName || !item.unit || item.quantity < 1 || item.unitPrice < 0,
-      )
-    ) {
-      setError('Lengkapi nama, jumlah, satuan, dan harga setiap item barang.')
-      return
-    }
-    setBusy(true)
-    try {
-      await createExpense({
-        categoryId,
-        expenseDate,
-        amount,
-        description: description.trim(),
-        ...(vendorName.trim() ? { vendorName: vendorName.trim() } : {}),
-        ...(expenseItems ? { items: expenseItems } : {}),
-      })
-      await reloadFinance()
-      setExpenseAmount('')
-      setDescription('')
-      setVendorName('')
-      setItems([{ ...EMPTY_ITEM }])
-      showToast('Pengeluaran tercatat.', 'success')
-    } catch (caught: unknown) {
-      showError(caught, 'Gagal mencatat pengeluaran.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function cancelExpense(expense: Expense): Promise<void> {
-    const reason = window.prompt(`Alasan membatalkan pengeluaran ${expense.description}:`)
-    if (reason === null) return
-    setBusy(true)
-    try {
-      await voidExpense(expense.id, reason)
-      await reloadFinance()
-      showToast('Pengeluaran dibatalkan dan tetap tersimpan di riwayat.', 'success')
-    } catch (caught: unknown) {
-      showError(caught, 'Gagal membatalkan pengeluaran.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function submitHandover(): Promise<void> {
     const amount = Number(handoverAmount)
     if (!collectorId || !Number.isSafeInteger(amount) || amount <= 0) {
@@ -272,16 +190,26 @@ export function AdminFinancePage(): React.ReactElement {
     }
   }
 
-  async function cancelHandover(handover: CashHandover): Promise<void> {
-    const reason = window.prompt(`Alasan membatalkan setoran ${rupiah(handover.amount)}:`)
-    if (reason === null) return
+  function cancelHandover(handover: CashHandover): void {
+    setHandoverVoidError(null)
+    setHandoverVoidTarget(handover)
+  }
+
+  async function confirmHandoverVoid(reason: string): Promise<void> {
+    if (!handoverVoidTarget) return
     setBusy(true)
+    setHandoverVoidError(null)
     try {
-      await voidCashHandover(handover.id, reason)
+      await voidCashHandover(handoverVoidTarget.id, reason)
       await reloadFinance()
       showToast('Setoran dibatalkan dan saldo dihitung ulang.', 'success')
+      setHandoverVoidTarget(null)
     } catch (caught: unknown) {
-      showError(caught, 'Gagal membatalkan setoran.')
+      const message =
+        caught instanceof ApiError || caught instanceof Error
+          ? caught.message
+          : 'Gagal membatalkan setoran.'
+      setHandoverVoidError(message)
     } finally {
       setBusy(false)
     }
@@ -356,211 +284,7 @@ export function AdminFinancePage(): React.ReactElement {
         ) : null}
 
         {!loading && tab === 'Pengeluaran' ? (
-          <div className="mt-4 space-y-4">
-            <form
-              className="space-y-3 rounded-2xl bg-white p-4 shadow-sm"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void submitExpense()
-              }}
-            >
-              <h2 className="text-base font-bold">Catat Pengeluaran</h2>
-              <label
-                className="block text-xs font-medium text-neutral-700"
-                htmlFor="expense-category"
-              >
-                Kategori
-              </label>
-              <select
-                id="expense-category"
-                value={categoryId}
-                onChange={(event) => {
-                  setCategoryId(event.target.value)
-                }}
-                className="h-10 w-full rounded-full border border-neutral-200 bg-white px-4 text-sm"
-              >
-                <option value="">Pilih kategori aktif</option>
-                {categories
-                  .filter((category) => category.isActive)
-                  .map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-              </select>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TextField
-                  name="expense-date"
-                  label="Tanggal (WIB)"
-                  value={expenseDate}
-                  onChange={setExpenseDate}
-                  showLabel
-                />
-                <TextField
-                  name="vendor-name"
-                  label="Nama toko/vendor (opsional)"
-                  value={vendorName}
-                  onChange={setVendorName}
-                  showLabel
-                />
-              </div>
-              <TextField
-                name="expense-description"
-                label="Keterangan"
-                value={description}
-                onChange={setDescription}
-                showLabel
-              />
-              {selectedCategory?.kind === 'barang' ? (
-                <div className="space-y-3 rounded-xl bg-surface p-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold">Rincian Barang</h3>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setItems((current) => [...current, { ...EMPTY_ITEM }])
-                      }}
-                      className="text-xs font-bold text-brand"
-                    >
-                      + Tambah item
-                    </button>
-                  </div>
-                  {items.map((item, index) => (
-                    <div
-                      key={`item-${index.toString()}`}
-                      className="grid gap-2 rounded-xl bg-white p-3 sm:grid-cols-2"
-                    >
-                      <TextField
-                        name={`item-name-${index.toString()}`}
-                        label="Nama item"
-                        value={item.itemName}
-                        onChange={(value) => {
-                          setItems((current) =>
-                            current.map((row, rowIndex) =>
-                              rowIndex === index ? { ...row, itemName: value } : row,
-                            ),
-                          )
-                        }}
-                        showLabel
-                      />
-                      <TextField
-                        name={`item-unit-${index.toString()}`}
-                        label="Satuan"
-                        value={item.unit}
-                        onChange={(value) => {
-                          setItems((current) =>
-                            current.map((row, rowIndex) =>
-                              rowIndex === index ? { ...row, unit: value } : row,
-                            ),
-                          )
-                        }}
-                        showLabel
-                      />
-                      <TextField
-                        name={`item-quantity-${index.toString()}`}
-                        label="Jumlah"
-                        value={item.quantity}
-                        onChange={(value) => {
-                          setItems((current) =>
-                            current.map((row, rowIndex) =>
-                              rowIndex === index ? { ...row, quantity: value } : row,
-                            ),
-                          )
-                        }}
-                        inputMode="numeric"
-                        showLabel
-                      />
-                      <TextField
-                        name={`item-price-${index.toString()}`}
-                        label="Harga satuan (Rp)"
-                        value={item.unitPrice}
-                        onChange={(value) => {
-                          setItems((current) =>
-                            current.map((row, rowIndex) =>
-                              rowIndex === index ? { ...row, unitPrice: value } : row,
-                            ),
-                          )
-                        }}
-                        inputMode="numeric"
-                        showLabel
-                      />
-                      {items.length > 1 ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setItems((current) =>
-                              current.filter((_, rowIndex) => rowIndex !== index),
-                            )
-                          }}
-                          className="justify-self-start text-xs font-semibold text-red-600"
-                        >
-                          Hapus item
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
-                  <p className="text-right text-sm font-bold">Total barang: {rupiah(goodsTotal)}</p>
-                </div>
-              ) : (
-                <TextField
-                  name="expense-amount"
-                  label="Jumlah (rupiah)"
-                  value={expenseAmount}
-                  onChange={setExpenseAmount}
-                  inputMode="numeric"
-                  showLabel
-                />
-              )}
-              <Button type="submit" label="Simpan Pengeluaran" loading={busy} />
-            </form>
-
-            <div className="space-y-2">
-              <h2 className="px-1 text-sm font-bold">Riwayat Pengeluaran</h2>
-              {expenses.length === 0 ? (
-                <p className="rounded-2xl bg-white p-4 text-sm text-neutral-500">
-                  Belum ada pengeluaran.
-                </p>
-              ) : (
-                expenses.map((expense) => (
-                  <article key={expense.id} className="rounded-2xl bg-white p-4 shadow-sm">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold">{expense.description}</p>
-                        <p className="mt-1 text-xs text-neutral-600">
-                          {expense.category.name} · {expense.expenseDate.slice(0, 10)} ·{' '}
-                          {expense.vendorName ?? 'Tanpa vendor'}
-                        </p>
-                      </div>
-                      <p className="text-sm font-bold">{rupiah(expense.amount)}</p>
-                    </div>
-                    {expense.items.length > 0 ? (
-                      <p className="mt-2 text-xs text-neutral-600">
-                        {expense.items
-                          .map((item) => `${item.itemName} (${String(item.quantity)} ${item.unit})`)
-                          .join(' · ')}
-                      </p>
-                    ) : null}
-                    {expense.voidedAt !== null ? (
-                      <p className="mt-2 text-xs font-semibold text-red-600">
-                        Dibatalkan: {expense.voidReason}
-                      </p>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          void cancelExpense(expense)
-                        }}
-                        className="mt-3 text-xs font-bold text-red-600 disabled:opacity-50"
-                      >
-                        Void dengan alasan
-                      </button>
-                    )}
-                  </article>
-                ))
-              )}
-            </div>
-          </div>
+          <ExpenseTab categories={categories} showToast={showToast} />
         ) : null}
 
         {!loading && tab === 'Kategori' ? (
@@ -594,8 +318,8 @@ export function AdminFinancePage(): React.ReactElement {
                 className="h-10 w-full rounded-full border border-neutral-200 bg-white px-4 text-sm"
               >
                 <option value="barang">Barang (wajib rincian item)</option>
-                <option value="operasional">Operasional</option>
-                <option value="lainnya">Lainnya</option>
+                <option value="operasional">Operasional (rincian item opsional)</option>
+                <option value="lainnya">Lainnya (rincian item opsional)</option>
               </select>
               <div className="flex gap-2">
                 <Button
@@ -698,6 +422,7 @@ export function AdminFinancePage(): React.ReactElement {
                 <TextField
                   name="handover-date"
                   label="Tanggal setoran (WIB)"
+                  type="date"
                   value={handoverDate}
                   onChange={setHandoverDate}
                   showLabel
@@ -731,6 +456,38 @@ export function AdminFinancePage(): React.ReactElement {
                     </p>
                   </div>
                   <p className="text-sm font-bold">{rupiah(balance.balance)}</p>
+                  {balance.cashSources.length > 0 ? (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-xs font-semibold text-brand">
+                        Rincian asal dana ({String(balance.cashSources.length)})
+                      </summary>
+                      <ul className="mt-2 space-y-1.5">
+                        {balance.cashSources.map((source) => (
+                          <li
+                            key={source.paymentId}
+                            className="rounded-lg bg-surface px-3 py-2 text-[11px] text-neutral-700"
+                          >
+                            <p className="font-semibold text-neutral-900">
+                              {source.house.ownerName} · RT {source.house.rt} · {source.house.gang}
+                            </p>
+                            <p>
+                              {rupiah(source.amount)} · {source.method} ·{' '}
+                              {source.verificationStatus} · {String(source.bagsCount ?? 0)} karung ·
+                              tagihan {rupiah(source.feeAmount)}
+                            </p>
+                            <p className="text-neutral-500">
+                              Jatuh tempo {formatWibDateLabel(new Date(source.dueDate))} · Diambil{' '}
+                              {source.pickedAt !== null
+                                ? `${formatWibDateLabel(new Date(source.pickedAt))}, ${formatWibTime(new Date(source.pickedAt))}`
+                                : '—'}{' '}
+                              · Dibayar {formatWibDateLabel(new Date(source.paidAt))},{' '}
+                              {formatWibTime(new Date(source.paidAt))}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </article>
               ))}
             </section>
@@ -746,10 +503,13 @@ export function AdminFinancePage(): React.ReactElement {
                       {handover.collector.fullName} · {rupiah(handover.amount)}
                     </p>
                     <p className="text-xs text-neutral-600">
-                      {new Date(handover.handedOverAt).toLocaleString('id-ID', {
-                        timeZone: 'Asia/Jakarta',
-                      })}{' '}
-                      WIB · {handover.note ?? 'Tanpa catatan'}
+                      Tanggal setoran {formatWibDateLabel(new Date(handover.handedOverAt))},{' '}
+                      {formatWibTime(new Date(handover.handedOverAt))} ·{' '}
+                      {handover.note ?? 'Tanpa catatan'}
+                    </p>
+                    <p className="text-[10px] text-neutral-500">
+                      Dicatat {formatWibDateLabel(new Date(handover.createdAt))},{' '}
+                      {formatWibTime(new Date(handover.createdAt))}
                     </p>
                     {handover.voidedAt !== null ? (
                       <p className="mt-1 text-xs font-semibold text-red-600">
@@ -762,7 +522,7 @@ export function AdminFinancePage(): React.ReactElement {
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        void cancelHandover(handover)
+                        cancelHandover(handover)
                       }}
                       className="text-xs font-bold text-red-600 disabled:opacity-50"
                     >
@@ -783,6 +543,7 @@ export function AdminFinancePage(): React.ReactElement {
                 <TextField
                   name="report-start"
                   label="Tanggal mulai"
+                  type="date"
                   value={reportStart}
                   onChange={setReportStart}
                   showLabel
@@ -790,6 +551,7 @@ export function AdminFinancePage(): React.ReactElement {
                 <TextField
                   name="report-end"
                   label="Tanggal akhir"
+                  type="date"
                   value={reportEnd}
                   onChange={setReportEnd}
                   showLabel
@@ -812,6 +574,7 @@ export function AdminFinancePage(): React.ReactElement {
                 </div>
                 <section className="rounded-2xl bg-white p-4 shadow-sm">
                   <h3 className="text-sm font-bold">Pemasukan per Petugas</h3>
+                  <p className="mt-1 text-xs text-neutral-500">Menurut penerima uang.</p>
                   {report.incomeByCollector.length === 0 ? (
                     <p className="mt-2 text-xs text-neutral-500">
                       Belum ada pemasukan pada periode ini.
@@ -840,6 +603,11 @@ export function AdminFinancePage(): React.ReactElement {
                     ))
                   )}
                 </section>
+                <PurchasesByItem
+                  rows={report.purchasesByItem}
+                  itemizedAmount={report.itemizedAmount}
+                  totalExpenses={report.totalExpenses}
+                />
                 <section className="space-y-2">
                   <h3 className="px-1 text-sm font-bold">Rincian Pengeluaran</h3>
                   {report.expenses.map((expense) => (
@@ -863,6 +631,18 @@ export function AdminFinancePage(): React.ReactElement {
           </div>
         ) : null}
       </section>
+      {handoverVoidTarget ? (
+        <VoidReasonDialog
+          title="Batalkan setoran?"
+          subtitle={`${handoverVoidTarget.collector.fullName} · ${rupiah(handoverVoidTarget.amount)}`}
+          busy={busy}
+          error={handoverVoidError}
+          onConfirm={confirmHandoverVoid}
+          onCancel={() => {
+            setHandoverVoidTarget(null)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

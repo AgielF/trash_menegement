@@ -8,6 +8,11 @@ import { getTodayWib } from '../../common/utils/wib-date.util';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto';
 import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto';
 import { CreateExpenseDto } from './dto/create-expense.dto';
+import { ListExpensesDto } from './dto/list-expenses.dto';
+import {
+  aggregateExpenseItems,
+  normalizeExpenseItemText,
+} from './expense-items.util';
 
 @Injectable()
 export class ExpensesService {
@@ -41,12 +46,80 @@ export class ExpensesService {
     });
   }
 
-  listExpenses() {
-    return this.prisma.expense.findMany({
-      take: 100,
-      orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
-      include: { category: true, items: true, receipts: true },
+  async listExpenses(query: ListExpensesDto) {
+    const { page = 1, pageSize = 20 } = query;
+    const where: Record<string, unknown> = {};
+    const q = query.q?.trim();
+    const startDate = query.startDate
+      ? this.parseBusinessDate(query.startDate)
+      : undefined;
+    const endDate = query.endDate
+      ? this.parseBusinessDate(query.endDate)
+      : undefined;
+
+    if (startDate && endDate && endDate < startDate) {
+      throw new BadRequestException(
+        'Tanggal akhir harus sama atau setelah tanggal awal',
+      );
+    }
+    if (query.categoryId) where.categoryId = query.categoryId;
+    if (query.status === 'aktif') where.voidedAt = null;
+    if (query.status === 'void') where.voidedAt = { not: null };
+    if (startDate || endDate) {
+      where.expenseDate = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
+    }
+    if (q) {
+      where.OR = [
+        { description: { contains: q, mode: 'insensitive' } },
+        { vendorName: { contains: q, mode: 'insensitive' } },
+        { items: { some: { itemName: { contains: q, mode: 'insensitive' } } } },
+      ];
+    }
+
+    const [data, total] = await Promise.all([
+      this.prisma.expense.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: [
+          { expenseDate: 'desc' },
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
+        include: { category: true, items: true, receipts: true },
+      }),
+      this.prisma.expense.count({ where }),
+    ]);
+
+    return { data, page, pageSize, total, hasMore: page * pageSize < total };
+  }
+
+  async itemSuggestions() {
+    const recentItems = await this.prisma.expenseItem.findMany({
+      where: { expense: { voidedAt: null } },
+      take: 500,
+      orderBy: [{ expense: { createdAt: 'desc' } }, { id: 'desc' }],
+      select: {
+        id: true,
+        itemName: true,
+        unit: true,
+        unitPrice: true,
+        lineTotal: true,
+        quantity: true,
+        expenseId: true,
+        expense: { select: { createdAt: true } },
+      },
     });
+    const aggregated = aggregateExpenseItems(
+      recentItems.map((item) => ({
+        ...item,
+        createdAt: item.expense.createdAt,
+      })),
+    );
+    return { items: aggregated.suggestions, units: aggregated.units };
   }
 
   async createExpense(dto: CreateExpenseDto, recordedBy: string) {
@@ -70,12 +143,6 @@ export class ExpensesService {
         'Kategori barang wajib memiliki rincian item',
       );
     }
-    if (category.kind !== 'barang' && items.length > 0) {
-      throw new BadRequestException(
-        'Rincian item hanya berlaku untuk kategori barang',
-      );
-    }
-
     const itemData = items.map((item) => {
       const lineTotal = item.quantity * item.unitPrice;
       if (!Number.isSafeInteger(lineTotal) || lineTotal > 2_147_483_647) {
@@ -85,8 +152,8 @@ export class ExpensesService {
       }
       return {
         ...item,
-        itemName: item.itemName.trim(),
-        unit: item.unit.trim(),
+        itemName: normalizeExpenseItemText(item.itemName),
+        unit: normalizeExpenseItemText(item.unit),
         lineTotal,
       };
     });
@@ -94,9 +161,12 @@ export class ExpensesService {
       (sum, item) => sum + item.lineTotal,
       0,
     );
-    if (category.kind === 'barang' && calculatedTotal !== dto.amount) {
+    if (itemData.some((item) => !item.itemName || !item.unit)) {
+      throw new BadRequestException('Nama item dan satuan wajib diisi');
+    }
+    if (itemData.length > 0 && calculatedTotal !== dto.amount) {
       throw new BadRequestException(
-        'Jumlah harus sama dengan total rincian barang',
+        'Jumlah harus sama dengan total rincian item',
       );
     }
 

@@ -287,7 +287,7 @@ Bagian ini ditambahkan sebagai laporan fitur yang **sudah selesai diimplementasi
 | :--- | :--- | :--- | :--- |
 | **F17** | Kelola kategori pengeluaran | `ExpensesModule`. | ✅ Selesai |
 | **F18** | Catat pengeluaran | `POST /expenses`. | ✅ Selesai |
-| **F19** | Unggah foto nota (opsional) | Multer penyimpanan. | ✅ Selesai (opsional) |
+| **F19** | Unggah foto nota (opsional) | Tabel `ExpenseReceipt` tersedia, tetapi endpoint dan UI unggah belum diimplementasikan. | ⚠️ Belum diimplementasikan |
 | **F20** | Batalkan (void) pengeluaran | `voidedAt`. | ✅ Selesai |
 | **F21** | Catat setoran tunai petugas | `CashHandoversModule`. | ✅ Selesai |
 | **F22** | Batalkan (void) setoran | void. | ✅ Selesai |

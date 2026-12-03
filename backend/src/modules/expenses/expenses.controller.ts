@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -14,6 +15,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto';
 import { UpdateExpenseCategoryDto } from './dto/update-expense-category.dto';
 import { CreateExpenseDto } from './dto/create-expense.dto';
+import { ListExpensesDto } from './dto/list-expenses.dto';
 import { VoidExpenseDto } from './dto/void-expense.dto';
 import { ExpensesService } from './expenses.service';
 
@@ -42,8 +44,13 @@ export class ExpensesController {
   }
 
   @Get()
-  listExpenses() {
-    return this.expensesService.listExpenses();
+  listExpenses(@Query() query: ListExpensesDto) {
+    return this.expensesService.listExpenses(query);
+  }
+
+  @Get('suggestions')
+  itemSuggestions() {
+    return this.expensesService.itemSuggestions();
   }
 
   @Post()

@@ -2,7 +2,7 @@ interface TextFieldProps {
   label: string
   value: string
   onChange: (value: string) => void
-  type?: 'text' | 'email' | 'password' | 'search'
+  type?: 'text' | 'email' | 'password' | 'search' | 'date'
   placeholder?: string
   name: string
   required?: boolean
@@ -12,6 +12,7 @@ interface TextFieldProps {
   error?: string | null
   autoComplete?: string
   inputMode?: 'text' | 'numeric' | 'email'
+  list?: string
 }
 
 /** Input pil putih penuh sesuai referensi login/registrasi. */
@@ -28,6 +29,7 @@ export function TextField({
   error = null,
   autoComplete,
   inputMode,
+  list,
 }: TextFieldProps): React.ReactElement {
   return (
     <div className="w-full">
@@ -45,6 +47,7 @@ export function TextField({
         placeholder={placeholder ?? label}
         autoComplete={autoComplete}
         inputMode={inputMode}
+        list={list}
         required={required}
         onChange={(e) => {
           onChange(e.target.value)

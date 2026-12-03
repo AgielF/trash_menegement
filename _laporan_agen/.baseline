@@ -1,0 +1,3 @@
+ M backend/src/modules/reports/reports.service.ts
+ M frontend/src/features/admin/AdminFinancePage.tsx
+ M frontend/src/features/admin/financeApi.ts

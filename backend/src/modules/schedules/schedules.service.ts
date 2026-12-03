@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateScheduleAdjustmentDto } from './dto/create-schedule-adjustment.dto';
-import { getTodayWib, addDaysWib } from '../../common/utils/wib-date.util';
+import { getTodayWib, addDaysWib, toWibDateString } from '../../common/utils/wib-date.util';
 
 @Injectable()
 export class SchedulesService {
@@ -17,20 +17,26 @@ export class SchedulesService {
     const originalDate = new Date(dto.originalDate);
     const newDate = new Date(dto.newDate);
 
+    // Normalisasi tanggal bisnis WIB (`@db.Date`, 00:00 UTC) agar cocok dengan dueDate.
+    const originalDateWib = new Date(
+      `${toWibDateString(originalDate)}T00:00:00.000Z`,
+    );
+    const newDateWib = new Date(`${toWibDateString(newDate)}T00:00:00.000Z`);
+
     // Validate original date is today or future
-    if (originalDate < today) {
+    if (originalDateWib < today) {
       throw new BadRequestException('Tanggal asal tidak boleh di masa lalu');
     }
 
     // Validate new date is after original date
-    if (newDate <= originalDate) {
+    if (newDateWib <= originalDateWib) {
       throw new BadRequestException('Tanggal baru harus setelah tanggal asal');
     }
 
     // Check for existing adjustment on same date/scope
     const existing = await this.prisma.scheduleAdjustment.findFirst({
       where: {
-        originalDate,
+        originalDate: originalDateWib,
         scope: dto.scope,
         areaId: dto.areaId ?? null,
         cancelledAt: null,
@@ -60,8 +66,8 @@ export class SchedulesService {
         data: {
           scope: dto.scope,
           areaId: dto.areaId,
-          originalDate,
-          newDate,
+          originalDate: originalDateWib,
+          newDate: newDateWib,
           reasonCategory: dto.reasonCategory,
           reasonText: dto.reasonText,
           createdBy: adminId,
@@ -73,7 +79,7 @@ export class SchedulesService {
       });
 
       // If original date is today, create PickupSkip for affected houses
-      if (originalDate.getTime() === today.getTime()) {
+      if (originalDateWib.getTime() === today.getTime()) {
         await this.createAdminSkipsForToday(
           tx,
           dto.scope,
@@ -111,21 +117,26 @@ export class SchedulesService {
 
     const houseIds = houses.map((h: any) => h.id);
     const today = getTodayWib();
+    // Bandingkan sebagai string tanggal WIB 'YYYY-MM-DD', bukan objek Date UTC.
+    const todayWibString = toWibDateString(today);
+    const todayWibDate = new Date(`${todayWibString}T00:00:00.000Z`);
 
     // Get open pickup records for these houses for today
     const records = await tx.pickupRecord.findMany({
       where: {
         houseId: { in: houseIds },
-        dueDate: today,
+        // dueDate @db.Date; cocokkan hari bisnis WIB (00:00 UTC).
+        dueDate: todayWibDate,
         pickupStatus: 'belum_diambil',
       },
       select: { id: true },
     });
 
     // Create PickupSkip with source = admin_adjustment
+    const updatedAt = new Date();
     for (const record of records) {
       await tx.pickupSkip.upsert({
-        where: { recordId_skipDate: { recordId: record.id, skipDate: today } },
+        where: { recordId_skipDate: { recordId: record.id, skipDate: todayWibDate } },
         update: {
           reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`,
           source: 'admin_adjustment',
@@ -133,11 +144,17 @@ export class SchedulesService {
         },
         create: {
           recordId: record.id,
-          skipDate: today,
+          skipDate: todayWibDate,
           reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`,
           source: 'admin_adjustment',
           adjustmentId,
         },
+      });
+    }
+    if (records.length > 0) {
+      await tx.pickupRecord.updateMany({
+        where: { id: { in: records.map((record: { id: string }) => record.id) } },
+        data: { updatedAt },
       });
     }
   }
@@ -167,6 +184,15 @@ export class SchedulesService {
         data: { cancelledAt: new Date() },
       });
 
+      // Capture affected records before deleting skips so incremental pull sees the reversal.
+      const affectedSkips = await tx.pickupSkip.findMany({
+        where: {
+          adjustmentId: id,
+          record: { pickupStatus: 'belum_diambil' },
+        },
+        select: { recordId: true },
+      });
+
       // Delete related admin_adjustment skips for records that are still not picked up
       await tx.pickupSkip.deleteMany({
         where: {
@@ -174,6 +200,13 @@ export class SchedulesService {
           record: { pickupStatus: 'belum_diambil' },
         },
       });
+      const recordIds = [...new Set(affectedSkips.map((skip) => skip.recordId))];
+      if (recordIds.length > 0) {
+        await tx.pickupRecord.updateMany({
+          where: { id: { in: recordIds } },
+          data: { updatedAt: new Date() },
+        });
+      }
 
       return { success: true };
     });

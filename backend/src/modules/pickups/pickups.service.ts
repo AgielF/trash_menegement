@@ -10,6 +10,7 @@ import {
   WIB_OFFSET_MS,
   addDaysWib,
   getTodayWib,
+  toWibDateString,
 } from '../../common/utils/wib-date.util';
 import { RecordPickupDto } from './dto/record-pickup.dto';
 import { SkipRecordDto } from './dto/skip-record.dto';
@@ -384,5 +385,84 @@ export class PickupsService {
     });
 
     return { records, adminAdjustmentRecords };
+  }
+
+  /**
+   * "Jadwal Saya" — 7 hari ke depan (termasuk hari ini) untuk rumah yang
+   * dipegang petugas (PickupRecord collectorId + house.areaId).
+   * `isPostponed` dari `ScheduleAdjustment` aktif + `PickupSkip admin_adjustment`.
+   */
+  async getMySchedule(collectorId: string): Promise<
+    Array<{ date: string; totalHouses: number; isPostponed: boolean; reason: string | null }>
+  > {
+    const today = getTodayWib();
+    const days: Array<{ date: string; start: Date; end: Date }> = [];
+    for (let i = 0; i < 7; i++) {
+      const start = addDaysWib(today, i);
+      days.push({
+        date: toWibDateString(start),
+        start,
+        end: addDaysWib(start, 1),
+      });
+    }
+
+    // Petugas ini: rumah binaan + PickupRecord collectorId. Wilayah/RT/Area petugas.
+    const houses = await this.prisma.house.findMany({
+      where: { collectorId, deletedAt: null, isActive: true },
+      select: { id: true, areaId: true },
+    });
+    const houseIds = houses.map((h) => h.id);
+    const areaIds = [...new Set(houses.map((h) => h.areaId).filter((a): a is string => a !== null))];
+    const areasOfCollector = await this.prisma.areaCollector.findMany({
+      where: { collectorId },
+      select: { areaId: true },
+    });
+    for (const a of areasOfCollector) if (!areaIds.includes(a.areaId)) areaIds.push(a.areaId);
+
+    const result: Array<{ date: string; totalHouses: number; isPostponed: boolean; reason: string | null }> = [];
+
+    for (const day of days) {
+      // Jumlah rumah yang dijadwalkan hari ini: PickupRecord dueDate + rumah binaan.
+      const recordCount = await this.prisma.pickupRecord.count({
+        where: {
+          collectorId,
+          house: { deletedAt: null, isActive: true },
+          dueDate: { gte: day.start, lt: day.end },
+        },
+      });
+      const totalHouses = recordCount > 0 ? recordCount : houseIds.length;
+
+      // Penundaan aktif (ScheduleAdjustment) + PickupSkip admin_adjustment untuk tanggal ini.
+      const adjustment = await this.prisma.scheduleAdjustment.findFirst({
+        where: {
+          cancelledAt: null,
+          originalDate: { gte: day.start, lt: day.end },
+          AND: [
+            { newDate: { gte: day.end } },
+            { OR: [{ scope: 'all' }, { scope: 'area', areaId: { in: areaIds } }] },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      const adminSkip = await this.prisma.pickupSkip.findFirst({
+        where: {
+          skipDate: { gte: day.start, lt: day.end },
+          source: 'admin_adjustment',
+          record: { collectorId, house: { deletedAt: null } },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      const isPostponed = adjustment !== null || adminSkip !== null;
+      const reason =
+        adjustment !== null
+          ? `${adjustment.reasonCategory} - ${adjustment.reasonText}`
+          : adminSkip !== null
+            ? adminSkip.reason
+            : null;
+
+      result.push({ date: day.date, totalHouses, isPostponed, reason });
+    }
+
+    return result;
   }
 }

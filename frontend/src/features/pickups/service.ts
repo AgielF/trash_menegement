@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { request } from '@/shared/api/http'
 import { cachedGet, invalidateCache } from '@/shared/api/requestCache'
 import { db, type PickupRow } from '@/shared/db/db'
@@ -24,20 +25,75 @@ export function todayKey(): string {
  * Jangan menimpa perubahan lokal yang lebih baru (mis. skip offline) dan
  * jangan menghapus skip lokal bila remote belum membawa data skip-nya.
  */
-export async function cacheTodayRows(rows: readonly TodayPickup[]): Promise<void> {
+export async function cacheTodayRows(
+  rows: readonly TodayPickup[],
+  adminAdjustmentRows?: readonly TodayPickup[],
+): Promise<void> {
+  const today = todayKey()
+  const rowsById = new Map(rows.map((row) => [row.id, row]))
+  for (const row of adminAdjustmentRows ?? []) rowsById.set(row.id, row)
+
   await db.transaction('rw', db.pickups, async () => {
-    for (const row of rows) {
+    const remoteRows = [...rowsById.values()]
+    const localRows = (await Promise.all(remoteRows.map((row) => db.pickups.get(row.id)))).filter(
+      (row): row is PickupRow => row !== undefined,
+    )
+    const mergedRows = mergeTodayPickupRows(remoteRows, localRows, adminAdjustmentRows, today)
+
+    for (const row of mergedRows) {
       // Jangan cache record tanpa rumah valid / nama pemilik kosong.
       if (row.house.ownerName.trim() === '') continue
-      const local = await db.pickups.get(row.id)
-      // Tidak bandingkan `updatedAt` (tidak ada konflik waktu); client = source of truth.
-      // Skip lokal dipertahankan bila remote belum membawa data skip-nya.
-      const skips =
-        row.skips.length === 0 && local !== undefined && local.skips.length > 0
-          ? local.skips
-          : row.skips
-      await db.pickups.put({ ...row, skips })
+      await db.pickups.put(row)
     }
+  })
+}
+
+/** Merge server pickup/adjustment rows with local skips without losing pending user skips. */
+export function mergeTodayPickupRows(
+  remoteRows: readonly TodayPickup[],
+  localRows: readonly PickupRow[],
+  adminAdjustmentRows: readonly TodayPickup[] | undefined,
+  today: string,
+): PickupRow[] {
+  const rowsById = new Map(remoteRows.map((row) => [row.id, row]))
+  const localById = new Map(localRows.map((row) => [row.id, row]))
+  const adminSkipsByRecord = new Map(
+    (adminAdjustmentRows ?? []).map((row) => [
+      row.id,
+      row.skips.filter(
+        (skip) =>
+          skip.skipDate === today &&
+          (skip.source === 'admin_adjustment' || skip.reason.startsWith('Ditunda admin:')),
+      ),
+    ]),
+  )
+  for (const row of adminAdjustmentRows ?? []) rowsById.set(row.id, row)
+
+  return [...rowsById.values()].map((row) => {
+    const localSkips = localById.get(row.id)?.skips ?? []
+    const skipsByDate = new Map<string, PickupRow['skips'][number]>()
+    for (const skip of localSkips) {
+      const isAdminAdjustment =
+        skip.source === 'admin_adjustment' || skip.reason.startsWith('Ditunda admin:')
+      if (adminAdjustmentRows !== undefined && skip.skipDate === today && isAdminAdjustment) {
+        continue
+      }
+      skipsByDate.set(skip.skipDate, skip)
+    }
+    for (const skip of row.skips) skipsByDate.set(skip.skipDate, skip)
+    for (const skip of adminSkipsByRecord.get(row.id) ?? []) {
+      skipsByDate.set(skip.skipDate, skip)
+    }
+    return { ...row, skips: [...skipsByDate.values()] }
+  })
+}
+
+export function isAdminAdjustedToday(row: PickupRow, today: string): boolean {
+  return row.skips.some((skip) => {
+    // skipDate bisa `YYYY-MM-DD` atau ISO timestamp; bandingkan sebagai hari WIB `YYYY-MM-DD`.
+    const skipDateStr = toWibDateString(new Date(skip.skipDate))
+    const sameDay = skipDateStr === today || skip.skipDate.split('T')[0] === today
+    return sameDay && skip.source === 'admin_adjustment'
   })
 }
 
@@ -63,8 +119,9 @@ export async function startDayOnline(): Promise<StartDayResponse> {
   return response
 }
 
-/** GET /pickups/today — kontrak resmi, lewat cache TTL + dedupe (anti-429). */
+/** GET /pickups/today — bypass cache because schedule changes can originate on another device. */
 export async function fetchToday(): Promise<readonly TodayPickup[]> {
+  // cachedGet: TTL + dedupe + invalidateCache('/pickups/') agar tidak menembak backend berulang.
   const result = await cachedGet(
     { method: 'GET', url: '/pickups/today' },
     todayHousesResponseSchema,
@@ -73,9 +130,9 @@ export async function fetchToday(): Promise<readonly TodayPickup[]> {
   return result.records
 }
 
-/** GET /pickups/stats?range=... — sumber utama kartu Beranda, lewat cache. */
+/** GET /pickups/stats?range=... — fetch live stats so current postponements change the denominator. */
 export async function fetchStats(range: StatsRange): Promise<StatsResponse> {
-  return cachedGet({ method: 'GET', url: '/pickups/stats', params: { range } }, statsResponseSchema)
+  return request({ method: 'GET', url: '/pickups/stats', params: { range } }, statsResponseSchema)
 }
 
 /**
@@ -143,11 +200,7 @@ export async function listTodayFromDb(): Promise<PickupRow[]> {
     (row) =>
       (row.pickupStatus === 'belum_diambil' ||
         (row.pickedAt !== null && toWibDateString(new Date(row.pickedAt)) === today)) &&
-      !row.skips.some(
-        (skip) =>
-          skip.skipDate === today &&
-          (skip.source === 'admin_adjustment' || skip.reason.startsWith('Ditunda admin:')),
-      ),
+      !isAdminAdjustedToday(row, today),
   )
   return activeRows.sort((a, b) => {
     const orderA = a.house.routeOrder ?? Number.MAX_SAFE_INTEGER
@@ -228,10 +281,31 @@ export async function gatherBeranda(): Promise<BerandaSnapshot> {
   return { pickedToday, remaining, bagsToday, moneyToday, skippedToday, adminAdjustedToday }
 }
 
-/** Fetch admin adjustments for today — for banner display. */
+/** Fetch admin adjustments for today directly; stale cache would hide a new delay banner. */
 export async function fetchAdminAdjustments(): Promise<readonly TodayPickup[]> {
+  // cachedGet + invalidateCache agar penundaan baru tidak disembunyikan cache basi.
   return cachedGet(
     { method: 'GET', url: '/pickups/today/admin-adjustments' },
     todayPickupSchema.array(),
   )
+}
+
+/** "Jadwal Saya" — 7 hari ke depan untuk rumah/wilayah petugas. */
+export interface MyScheduleDay {
+  date: string
+  totalHouses: number
+  isPostponed: boolean
+  reason: string | null
+}
+
+export async function fetchMySchedule(): Promise<readonly MyScheduleDay[]> {
+  const schema = z.array(
+    z.object({
+      date: z.string(),
+      totalHouses: z.number().int(),
+      isPostponed: z.boolean(),
+      reason: z.string().nullable(),
+    }),
+  )
+  return request({ method: 'GET', url: '/pickups/my-schedule' }, schema)
 }

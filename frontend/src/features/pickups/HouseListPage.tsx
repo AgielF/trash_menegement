@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PickupRow } from '@/shared/db/db'
 import { useAuthStore } from '@/features/auth/store'
-import { todayKey } from './service'
+import { fetchMySchedule, todayKey, type MyScheduleDay } from './service'
 import { useHouseList } from './useHouseList'
 import { HouseCard } from './HouseCard'
 import { BackButton } from '@/shared/components/ui/BackButton'
@@ -9,6 +9,7 @@ import { SearchField } from '@/shared/components/ui/SearchField'
 import { useNavigate } from 'react-router-dom'
 import { APP_PATHS } from '@/config/routes'
 import { SkipModal } from './components/SkipModal'
+import { MyScheduleList } from './components/MyScheduleList'
 import { useToast } from '@/shared/components/ui/toast-constants'
 
 /**
@@ -77,6 +78,25 @@ export function HouseListPage(): React.ReactElement {
   const today = todayKey()
   const firstAdjustmentSkip = adminAdjustments[0]?.skips.find((s) => s.skipDate === today)
   const delayReason = firstAdjustmentSkip?.reason.replace(/^Ditunda admin:\s*/, '') ?? ''
+  // Sumber tunggal penundaan: data Jadwal Saya (/pickups/my-schedule).
+  const [todaySchedule, setTodaySchedule] = useState<MyScheduleDay | null>(null)
+  useEffect(() => {
+    const cancelled = { value: false }
+    void fetchMySchedule()
+      .then((rows) => {
+        if (!cancelled.value) setTodaySchedule(rows.find((d) => d.date === today) ?? null)
+      })
+      .catch(() => {
+        if (!cancelled.value) setTodaySchedule(null)
+      })
+    return () => {
+      cancelled.value = true
+    }
+  }, [today])
+
+  // Penundaan hari ini: sumber tunggal "Jadwal Saya". (admin-adjustments tidak lagi menentukan.)
+  const isPostponed = todaySchedule?.isPostponed ?? false
+  const postponedReason = todaySchedule?.reason ?? (delayReason !== '' ? delayReason : null)
 
   return (
     <div className="relative min-h-[calc(100dvh-3.5rem)] bg-surface">
@@ -109,22 +129,24 @@ export function HouseListPage(): React.ReactElement {
           </div>
         ) : null}
 
-        {/* Banner Penundaan Jadwal */}
-        {adminAdjustments.length > 0 ? (
+        {/* Banner Kuning Penundaan Jadwal */}
+        {isPostponed ? (
           <div
             role="status"
-            className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-900 shadow-sm"
+            className="rounded-2xl border border-yellow-400 bg-yellow-100 p-4 text-yellow-800 shadow-sm"
           >
             <div className="flex items-start gap-2.5">
               <span className="text-base" aria-hidden="true">
                 ⚠️
               </span>
               <div className="flex-1">
-                <p className="text-xs font-bold text-amber-900">
-                  Pengambilan ditunda hari ini:{' '}
-                  {delayReason !== '' ? delayReason : 'Penundaan jadwal oleh admin'}
+                <p className="text-xs font-bold text-yellow-800">
+                  Pengambilan sampah ditunda hari ini. Alasan:{' '}
+                  {postponedReason !== null && postponedReason !== ''
+                    ? postponedReason
+                    : 'Penundaan jadwal oleh admin'}
                 </p>
-                <p className="mt-0.5 text-[11px] text-amber-700">
+                <p className="mt-0.5 text-[11px] text-yellow-800">
                   {adminAdjustments.length.toString()} rumah ditunda dan tidak dihitung dalam target
                   hari ini.
                 </p>
@@ -142,7 +164,10 @@ export function HouseListPage(): React.ReactElement {
           </p>
         ) : null}
 
-        {loading ? (
+        {/* Jadwal Saya: ringkasan 7 hari ke depan */}
+        <MyScheduleList />
+
+        {isPostponed ? null : loading ? ( // hari ini ditunda → JANGAN render daftar rumah / HouseCard; banner tunggal di atas + Jadwal Saya.
           <p className="text-center text-xs text-neutral-500" aria-busy="true">
             Memuat…
           </p>

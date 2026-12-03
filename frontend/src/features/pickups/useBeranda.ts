@@ -11,6 +11,7 @@ import {
 } from '@/features/sync/service'
 import {
   cacheTodayRows,
+  fetchAdminAdjustments,
   fetchStats,
   fetchToday,
   gatherBeranda,
@@ -48,8 +49,15 @@ export function useBeranda(): {
     void (async () => {
       let isOffline = false
       try {
+        // sinkronisasi awal ditangani App.tsx; di sini hanya baca/merge lokal.
         const remote = await fetchToday()
-        await cacheTodayRows(remote)
+        let adminAdjustments
+        try {
+          adminAdjustments = await fetchAdminAdjustments()
+        } catch (caught: unknown) {
+          console.warn('[beranda] gagal memuat penundaan terbaru:', caught)
+        }
+        await cacheTodayRows(remote, adminAdjustments)
       } catch (error) {
         isOffline = !(error instanceof ApiError && error.status !== null)
       }

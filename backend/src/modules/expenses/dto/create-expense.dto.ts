@@ -1,10 +1,12 @@
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsInt,
   IsOptional,
   IsString,
   Length,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -17,6 +19,7 @@ export class ExpenseItemDto {
 
   @IsInt()
   @Min(1)
+  @Max(1_000_000)
   quantity: number;
 
   @IsString()
@@ -25,6 +28,7 @@ export class ExpenseItemDto {
 
   @IsInt()
   @Min(0)
+  @Max(2_147_483_647)
   unitPrice: number;
 }
 
@@ -38,6 +42,7 @@ export class CreateExpenseDto {
 
   @IsInt()
   @Min(1)
+  @Max(2_147_483_647)
   amount: number;
 
   @IsString()
@@ -52,6 +57,7 @@ export class CreateExpenseDto {
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => ExpenseItemDto)
   items?: ExpenseItemDto[];

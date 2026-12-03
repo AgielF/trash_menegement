@@ -142,6 +142,7 @@ export function AdminSchedulesPage(): React.ReactElement {
           reasonText: '',
         })
         invalidateCache('/admin/schedules')
+        invalidateCache('/pickups/')
         setRefreshVersion((v) => v + 1)
       })
       .catch((caught: unknown) => {
@@ -167,6 +168,7 @@ export function AdminSchedulesPage(): React.ReactElement {
       await cancelScheduleAdjustment(adjustmentId)
       toast('Penundaan berhasil dibatalkan, rumah kembali ke jadwal normal', 'success')
       invalidateCache('/admin/schedules')
+      invalidateCache('/pickups/')
       setRefreshVersion((v) => v + 1)
     } catch (caught: unknown) {
       toast(caught instanceof ApiError ? caught.message : 'Gagal membatalkan penundaan', 'error')

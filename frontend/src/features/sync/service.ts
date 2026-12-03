@@ -34,7 +34,18 @@ function setSync(partial: Partial<SyncState>): void {
 
 const LAST_SYNC_KEY = 'lastSyncedAt'
 
-export async function runPull(): Promise<void> {
+let pullInFlight: Promise<void> | null = null
+
+export function runPull(): Promise<void> {
+  // In-flight guard: pemanggilan paralel berbagi satu promise; tidak memicu request baru.
+  if (pullInFlight !== null) return pullInFlight
+  pullInFlight = pullOnce().finally(() => {
+    pullInFlight = null
+  })
+  return pullInFlight
+}
+
+async function pullOnce(): Promise<void> {
   // Jika sebelumnya ada error sinkronisasi, JANGAN diam-diam menimpa status UI.
   if (useSyncStore.getState().lastError !== null) return
   try {
@@ -211,8 +222,18 @@ async function flushOne(item: OutboxItem): Promise<boolean> {
   }
 }
 
-export async function runPush(): Promise<void> {
-  if (useSyncStore.getState().syncing) return
+let pushInFlight: Promise<void> | null = null
+
+export function runPush(): Promise<void> {
+  // In-flight guard: pemanggilan paralel berbagi satu promise; tidak memicu request baru.
+  if (pushInFlight !== null) return pushInFlight
+  pushInFlight = pushOnce().finally(() => {
+    pushInFlight = null
+  })
+  return pushInFlight
+}
+
+async function pushOnce(): Promise<void> {
   setSync({ syncing: true, lastError: null })
   try {
     // Bersihkan antrean 'failed' lama (mis. konflik sebelumnya) supaya tidak nyangkut.

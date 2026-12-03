@@ -6,6 +6,85 @@ import {
   WIB_OFFSET_MS,
 } from '../../common/utils/wib-date.util';
 import { ReportRangeDto } from './dto/report-range.dto';
+import { aggregateExpenseItems } from '../expenses/expense-items.util';
+
+/** Rincian satu sumber dana kas per petugas (Payment + PickupRecord + House). */
+export interface CollectorCashSource {
+  paymentId: string;
+  recordId: string;
+  amount: number;
+  method: string;
+  verificationStatus: string;
+  paidAt: string;
+  note: string | null;
+  pickupStatus: string;
+  paymentStatus: string;
+  pickedAt: string | null;
+  dueDate: string;
+  bagsCount: number | null;
+  feeAmount: number;
+  house: {
+    id: string;
+    ownerName: string;
+    rt: string;
+    gang: string;
+    addressNote: string | null;
+    routeOrder: number | null;
+  };
+}
+
+function mapCashSource(payment: {
+  id: string;
+  recordId: string;
+  amount: number;
+  method: string;
+  verificationStatus: string;
+  paidAt: Date;
+  note: string | null;
+  record: {
+    pickupStatus: string;
+    paymentStatus: string;
+    pickedAt: Date | null;
+    dueDate: Date;
+    bagsCount: number | null;
+    feeAmount: number;
+    house: {
+      id: string;
+      ownerName: string;
+      rt: string;
+      gang: string;
+      addressNote: string | null;
+      routeOrder: number | null;
+      deletedAt: Date | null;
+    };
+  };
+}): CollectorCashSource {
+  const record = payment.record;
+  const house = record.house;
+  return {
+    paymentId: payment.id,
+    recordId: payment.recordId,
+    amount: payment.amount,
+    method: payment.method,
+    verificationStatus: payment.verificationStatus,
+    paidAt: payment.paidAt.toISOString(),
+    note: payment.note,
+    pickupStatus: record.pickupStatus,
+    paymentStatus: record.paymentStatus,
+    pickedAt: record.pickedAt ? record.pickedAt.toISOString() : null,
+    dueDate: record.dueDate.toISOString(),
+    bagsCount: record.bagsCount,
+    feeAmount: record.feeAmount,
+    house: {
+      id: house.id,
+      ownerName: house.ownerName,
+      rt: house.rt,
+      gang: house.gang,
+      addressNote: house.addressNote,
+      routeOrder: house.routeOrder,
+    },
+  };
+}
 
 @Injectable()
 export class ReportsService {
@@ -29,12 +108,6 @@ export class ReportsService {
           method: true,
           receivedBy: true,
           receiver: { select: { fullName: true } },
-          record: {
-            select: {
-              collectorId: true,
-              collector: { select: { fullName: true } },
-            },
-          },
         },
       }),
       this.prisma.expense.findMany({
@@ -42,7 +115,7 @@ export class ReportsService {
           voidedAt: null,
           expenseDate: { gte: startDate, lt: endExclusive },
         },
-        include: { category: true },
+        include: { category: true, items: true },
         orderBy: { expenseDate: 'asc' },
       }),
     ]);
@@ -57,10 +130,11 @@ export class ReportsService {
         payment.method,
         (incomeByMethod.get(payment.method) ?? 0) + payment.amount,
       );
-      const collectorId = payment.record.collectorId;
+      // A1: pemasukan per petugas menurut PENERIMA UANG (receivedBy).
+      const collectorId = payment.receivedBy;
       const row = incomeByCollector.get(collectorId) ?? {
         collectorId,
-        collectorName: payment.record.collector.fullName,
+        collectorName: payment.receiver.fullName,
         amount: 0,
       };
       row.amount += payment.amount;
@@ -96,6 +170,15 @@ export class ReportsService {
       (sum, expense) => sum + expense.amount,
       0,
     );
+    const itemAggregation = aggregateExpenseItems(
+      expenses.flatMap((expense) =>
+        expense.items.map((item) => ({
+          ...item,
+          expenseId: expense.id,
+          createdAt: expense.createdAt,
+        })),
+      ),
+    );
     return {
       startDate: startDate.toISOString().slice(0, 10),
       endDate: addDaysWib(endExclusive, -1).toISOString().slice(0, 10),
@@ -112,6 +195,8 @@ export class ReportsService {
       expensesByCategory: [...expensesByCategory.values()].sort((a, b) =>
         a.categoryName.localeCompare(b.categoryName),
       ),
+      purchasesByItem: itemAggregation.purchasesByItem,
+      itemizedAmount: itemAggregation.itemizedAmount,
       expenses,
     };
   }
@@ -127,8 +212,30 @@ export class ReportsService {
         orderBy: { fullName: 'asc' },
       }),
       this.prisma.payment.findMany({
-        where: { method: 'tunai', voidedAt: null },
-        select: { receivedBy: true, amount: true },
+        where: {
+          method: 'tunai',
+          voidedAt: null,
+          // Rincian asal dana; exclude rumah yang di-soft-delete.
+          record: { house: { deletedAt: null } },
+        },
+        include: {
+          record: {
+            include: {
+              house: {
+                select: {
+                  id: true,
+                  ownerName: true,
+                  rt: true,
+                  gang: true,
+                  addressNote: true,
+                  routeOrder: true,
+                  deletedAt: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { paidAt: 'desc' },
       }),
       this.prisma.cashHandover.findMany({
         where: { voidedAt: null },
@@ -138,11 +245,15 @@ export class ReportsService {
 
     const collected = new Map<string, number>();
     const deposited = new Map<string, number>();
+    const sourcesByCollector = new Map<string, CollectorCashSource[]>();
     for (const payment of payments) {
       collected.set(
         payment.receivedBy,
         (collected.get(payment.receivedBy) ?? 0) + payment.amount,
       );
+      const list = sourcesByCollector.get(payment.receivedBy) ?? [];
+      list.push(mapCashSource(payment));
+      sourcesByCollector.set(payment.receivedBy, list);
     }
     for (const handover of handovers) {
       deposited.set(
@@ -158,6 +269,8 @@ export class ReportsService {
         cashReceived,
         cashDeposited,
         balance: cashReceived - cashDeposited,
+        // Rincian asal dana (Payment + PickupRecord + House) — hanya sumber `cashReceived`.
+        cashSources: sourcesByCollector.get(collector.id) ?? [],
       };
     });
   }

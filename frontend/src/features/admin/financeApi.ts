@@ -29,6 +29,26 @@ export const expenseSchema = z.object({
   ),
 })
 
+export const expenseListSchema = z.object({
+  data: expenseSchema.array(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+  hasMore: z.boolean(),
+})
+
+export const expenseSuggestionsSchema = z.object({
+  items: z.array(
+    z.object({
+      itemName: z.string(),
+      unit: z.string(),
+      lastUnitPrice: z.number().int(),
+      uses: z.number().int(),
+    }),
+  ),
+  units: z.array(z.string()),
+})
+
 export const collectorSchema = z.object({
   id: z.string(),
   fullName: z.string(),
@@ -37,12 +57,39 @@ export const collectorSchema = z.object({
 export const cashHandoverSchema = z.object({
   id: z.string(),
   amount: z.number().int(),
+  /** Waktu setoran / tanggal bisnis (timestamp WIB; date-only input → 00.00 WIB). */
   handedOverAt: z.string(),
+  /** Waktu aktual pencatatan (createdAt), WIB. */
+  createdAt: z.string(),
   note: z.string().nullable(),
   voidedAt: z.string().nullable(),
   voidReason: z.string().nullable(),
   collector: collectorSchema,
   receiver: collectorSchema,
+})
+
+export const cashSourceSchema = z.object({
+  paymentId: z.string(),
+  recordId: z.string(),
+  amount: z.number().int(),
+  method: z.string(),
+  verificationStatus: z.string(),
+  paidAt: z.string(),
+  note: z.string().nullable(),
+  pickupStatus: z.string(),
+  paymentStatus: z.string(),
+  pickedAt: z.string().nullable(),
+  dueDate: z.string(),
+  bagsCount: z.number().int().nullable(),
+  feeAmount: z.number().int(),
+  house: z.object({
+    id: z.string(),
+    ownerName: z.string(),
+    rt: z.string(),
+    gang: z.string(),
+    addressNote: z.string().nullable(),
+    routeOrder: z.number().int().nullable(),
+  }),
 })
 
 export const collectorBalanceSchema = z.object({
@@ -51,6 +98,8 @@ export const collectorBalanceSchema = z.object({
   cashReceived: z.number().int(),
   cashDeposited: z.number().int(),
   balance: z.number().int(),
+  /** Rincian asal dana (Payment + PickupRecord + House). */
+  cashSources: z.array(cashSourceSchema),
 })
 
 export const cashReportSchema = z.object({
@@ -71,13 +120,29 @@ export const cashReportSchema = z.object({
       count: z.number().int(),
     }),
   ),
+  purchasesByItem: z
+    .array(
+      z.object({
+        itemName: z.string(),
+        unit: z.string(),
+        quantity: z.number().int(),
+        amount: z.number().int(),
+        expenseCount: z.number().int(),
+        avgUnitPrice: z.number().int(),
+      }),
+    )
+    .default([]),
+  itemizedAmount: z.number().int().default(0),
   expenses: z.array(expenseSchema),
 })
 
 export type ExpenseCategory = z.infer<typeof expenseCategorySchema>
 export type Expense = z.infer<typeof expenseSchema>
+export type ExpenseList = z.infer<typeof expenseListSchema>
+export type ExpenseSuggestion = z.infer<typeof expenseSuggestionsSchema>['items'][number]
 export type CashHandover = z.infer<typeof cashHandoverSchema>
 export type CollectorBalance = z.infer<typeof collectorBalanceSchema>
+export type CashSource = z.infer<typeof cashSourceSchema>
 export type CashReport = z.infer<typeof cashReportSchema>
 export type FinanceCollector = z.infer<typeof collectorSchema>
 
@@ -105,8 +170,22 @@ export function setExpenseCategoryActive(id: string, isActive: boolean): Promise
   )
 }
 
-export function fetchExpenses(): Promise<Expense[]> {
-  return request({ method: 'GET', url: '/expenses' }, expenseSchema.array())
+export interface ExpenseListQuery {
+  q?: string
+  categoryId?: string
+  status?: 'semua' | 'aktif' | 'void'
+  startDate?: string
+  endDate?: string
+  page?: number
+  pageSize?: number
+}
+
+export function fetchExpenses(params: ExpenseListQuery = {}): Promise<ExpenseList> {
+  return request({ method: 'GET', url: '/expenses', params }, expenseListSchema)
+}
+
+export function fetchExpenseSuggestions(): Promise<z.infer<typeof expenseSuggestionsSchema>> {
+  return request({ method: 'GET', url: '/expenses/suggestions' }, expenseSuggestionsSchema)
 }
 
 export function createExpense(data: {
