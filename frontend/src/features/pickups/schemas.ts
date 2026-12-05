@@ -79,6 +79,22 @@ export const statsResponseSchema = z.object({
   progress: z.number().min(0),
   totalBags: z.number().int().min(0),
   totalMoney: z.number().int().min(0),
+  paymentDetails: z.array(
+    z.object({
+      id: z.string().min(1),
+      amount: z.number().int().min(0),
+      method: z.string(),
+      paidAt: z.string(),
+      house: z.object({
+        id: z.string().min(1),
+        ownerName: z.string(),
+      }),
+      receiver: z.object({
+        id: z.string().min(1),
+        fullName: z.string(),
+      }),
+    }),
+  ),
 })
 
 export type TodayPickup = z.infer<typeof todayPickupSchema>

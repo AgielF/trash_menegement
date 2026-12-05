@@ -257,8 +257,13 @@ export class PickupsService {
     // Rentang instant UTC: 00:00 WIB rangeStart → 00:00 WIB rangeEnd.
     const start = new Date(rangeStartWib.getTime() - WIB_OFFSET_MS);
     const end = new Date(rangeEndWib.getTime() - WIB_OFFSET_MS);
+    const activePaymentWhere = {
+      receivedBy: collectorId,
+      voidedAt: null,
+      paidAt: { gte: start, lt: end },
+    };
 
-    const [collectedToday, pending, bags, money] = await Promise.all([
+    const [collectedToday, pending, bags, money, paymentRows] = await Promise.all([
       this.prisma.pickupRecord.count({
         where: {
           collectorId,
@@ -284,10 +289,22 @@ export class PickupsService {
       }),
       this.prisma.payment.aggregate({
         _sum: { amount: true },
-        where: {
-          receivedBy: collectorId,
-          voidedAt: null,
-          paidAt: { gte: start, lt: end },
+        where: activePaymentWhere,
+      }),
+      this.prisma.payment.findMany({
+        where: activePaymentWhere,
+        orderBy: { paidAt: 'desc' },
+        select: {
+          id: true,
+          amount: true,
+          method: true,
+          paidAt: true,
+          receiver: { select: { id: true, fullName: true } },
+          record: {
+            select: {
+              house: { select: { id: true, ownerName: true } },
+            },
+          },
         },
       }),
     ]);
@@ -304,6 +321,10 @@ export class PickupsService {
       progress: Math.round(percentage * 10) / 10,
       totalBags: bags._sum.bagsCount ?? 0,
       totalMoney: money._sum.amount ?? 0,
+      paymentDetails: paymentRows.map(({ record, ...payment }) => ({
+        ...payment,
+        house: record.house,
+      })),
     };
   }
 
@@ -399,66 +420,86 @@ export class PickupsService {
     const days: Array<{ date: string; start: Date; end: Date }> = [];
     for (let i = 0; i < 7; i++) {
       const start = addDaysWib(today, i);
-      days.push({
-        date: toWibDateString(start),
-        start,
-        end: addDaysWib(start, 1),
-      });
+      days.push({ date: toWibDateString(start), start, end: addDaysWib(start, 1) });
     }
+    const rangeStart = days[0].start;
+    const rangeEnd = days[days.length - 1].end;
 
-    // Petugas ini: rumah binaan + PickupRecord collectorId. Wilayah/RT/Area petugas.
-    const houses = await this.prisma.house.findMany({
-      where: { collectorId, deletedAt: null, isActive: true },
-      select: { id: true, areaId: true },
-    });
-    const houseIds = houses.map((h) => h.id);
-    const areaIds = [...new Set(houses.map((h) => h.areaId).filter((a): a is string => a !== null))];
-    const areasOfCollector = await this.prisma.areaCollector.findMany({
-      where: { collectorId },
-      select: { areaId: true },
-    });
-    for (const a of areasOfCollector) if (!areaIds.includes(a.areaId)) areaIds.push(a.areaId);
-
-    const result: Array<{ date: string; totalHouses: number; isPostponed: boolean; reason: string | null }> = [];
-
-    for (const day of days) {
-      // Jumlah rumah yang dijadwalkan hari ini: PickupRecord dueDate + rumah binaan.
-      const recordCount = await this.prisma.pickupRecord.count({
+    // Ambil sekali di luar loop (anti N+1), lalu hitung in-memory.
+    const [houses, areasOfCollector, records, adjustments, skips] = await Promise.all([
+      this.prisma.house.findMany({
+        where: { collectorId, deletedAt: null, isActive: true },
+        select: { id: true, areaId: true },
+      }),
+      this.prisma.areaCollector.findMany({ where: { collectorId }, select: { areaId: true } }),
+      this.prisma.pickupRecord.findMany({
         where: {
           collectorId,
           house: { deletedAt: null, isActive: true },
-          dueDate: { gte: day.start, lt: day.end },
+          dueDate: { gte: rangeStart, lt: rangeEnd },
         },
-      });
-      const totalHouses = recordCount > 0 ? recordCount : houseIds.length;
-
-      // Penundaan aktif (ScheduleAdjustment) + PickupSkip admin_adjustment untuk tanggal ini.
-      const adjustment = await this.prisma.scheduleAdjustment.findFirst({
+        select: { dueDate: true },
+      }),
+      this.prisma.scheduleAdjustment.findMany({
         where: {
           cancelledAt: null,
-          originalDate: { gte: day.start, lt: day.end },
-          AND: [
-            { newDate: { gte: day.end } },
-            { OR: [{ scope: 'all' }, { scope: 'area', areaId: { in: areaIds } }] },
-          ],
+          originalDate: { gte: rangeStart, lt: rangeEnd },
+          OR: [{ scope: 'all' }, { scope: 'area' }],
         },
         orderBy: { createdAt: 'desc' },
-      });
-      const adminSkip = await this.prisma.pickupSkip.findFirst({
+      }),
+      this.prisma.pickupSkip.findMany({
         where: {
-          skipDate: { gte: day.start, lt: day.end },
+          skipDate: { gte: rangeStart, lt: rangeEnd },
           source: 'admin_adjustment',
           record: { collectorId, house: { deletedAt: null } },
         },
         orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const houseCount = houses.length;
+    const areaIds = [...new Set(houses.map((h) => h.areaId).filter((a): a is string => a !== null))];
+    for (const a of areasOfCollector) if (!areaIds.includes(a.areaId)) areaIds.push(a.areaId);
+
+    // `@db.Date` → 'YYYY-MM-DD' untuk pengelompokan harian.
+    const wibDay = (d: Date): string => toWibDateString(d);
+
+    // Jumlah PickupRecord per hari bisnis.
+    const recordsByDay = new Map<string, number>();
+    for (const r of records) {
+      const key = wibDay(r.dueDate);
+      recordsByDay.set(key, (recordsByDay.get(key) ?? 0) + 1);
+    }
+
+    // PickupSkip admin_adjustment per hari (sudah urut createdAt desc; first = terbaru).
+    const skipByDay = new Map<string, string>();
+    for (const skip of skips) {
+      const key = skip.skipDate.toISOString().slice(0, 10);
+      if (!skipByDay.has(key)) skipByDay.set(key, skip.reason);
+    }
+
+    const areaSet = new Set(areaIds);
+    const result: Array<{ date: string; totalHouses: number; isPostponed: boolean; reason: string | null }> = [];
+
+    for (const day of days) {
+      const recordCount = recordsByDay.get(day.date) ?? 0;
+      const totalHouses = recordCount > 0 ? recordCount : houseCount;
+
+      // Adjustment aktif yang `originalDate`==day & `newDate`>=end & (scope all OR area in areaIds).
+      const adjustment = adjustments.find((adj) => {
+        const orig = wibDay(adj.originalDate);
+        const newD = wibDay(adj.newDate);
+        const scopeOk = adj.scope === 'all' || (adj.scope === 'area' && adj.areaId !== null && areaSet.has(adj.areaId));
+        return orig === day.date && newD >= day.date && scopeOk;
       });
-      const isPostponed = adjustment !== null || adminSkip !== null;
+
+      const skipReason = skipByDay.get(day.date);
+      const isPostponed = adjustment !== undefined || skipReason !== undefined;
       const reason =
-        adjustment !== null
+        adjustment !== undefined
           ? `${adjustment.reasonCategory} - ${adjustment.reasonText}`
-          : adminSkip !== null
-            ? adminSkip.reason
-            : null;
+          : (skipReason ?? null);
 
       result.push({ date: day.date, totalHouses, isPostponed, reason });
     }

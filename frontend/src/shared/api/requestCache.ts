@@ -64,6 +64,8 @@ export function resetRequestCache(): void {
 interface CachedGetOptions {
   /** Injeksi jam agar bisa dites deterministik. */
   now?: () => number
+  /** TTL cache kustom (ms); default CACHE_TTL_MS. */
+  ttl?: number
 }
 
 /** GET lewat cache: sama kontrak dengan request() = zod-divalidasi. */
@@ -91,7 +93,7 @@ export async function cachedGet<S extends z.ZodType>(
   }
 
   const cached = entries.get(key)
-  if (cached !== undefined && isFresh(cached, now())) {
+  if (cached !== undefined && isFresh(cached, now(), options.ttl ?? CACHE_TTL_MS)) {
     return cached.value as z.infer<S>
   }
 

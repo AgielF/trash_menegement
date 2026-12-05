@@ -8,6 +8,7 @@ export function useUang(): {
   range: StatsRange
   changeRange: (range: StatsRange) => void
   stats: StatsResponse | null
+  paymentDetails: StatsResponse['paymentDetails']
   offline: boolean
   localMoney: number | null
   history: readonly PaymentHistoryItem[]
@@ -15,6 +16,7 @@ export function useUang(): {
 } {
   const [range, setRange] = useState<StatsRange>('today')
   const [stats, setStats] = useState<StatsResponse | null>(null)
+  const [paymentDetails, setPaymentDetails] = useState<StatsResponse['paymentDetails']>([])
   const [offline, setOffline] = useState(false)
   const [localMoney, setLocalMoney] = useState<number | null>(null)
   const [history, setHistory] = useState<readonly PaymentHistoryItem[]>([])
@@ -23,7 +25,9 @@ export function useUang(): {
   const changeRange = useCallback((nextRange: StatsRange): void => {
     setRange(nextRange)
     setStats(null)
+    setPaymentDetails([])
     setLocalMoney(null)
+    setHistory([])
     setLoading(true)
   }, [])
 
@@ -35,11 +39,14 @@ export function useUang(): {
         const response = await fetchStats(range)
         if (!cancelled.value) {
           setStats(response)
+          setPaymentDetails(response.paymentDetails)
+          setHistory([])
           setOffline(false)
         }
       } catch (error) {
         if (!cancelled.value) {
           setStats(null)
+          setPaymentDetails([])
           setOffline(!(error instanceof ApiError && error.status !== null))
         }
         if (range === 'today') {
@@ -62,5 +69,5 @@ export function useUang(): {
     }
   }, [range])
 
-  return { range, changeRange, stats, offline, localMoney, history, loading }
+  return { range, changeRange, stats, paymentDetails, offline, localMoney, history, loading }
 }

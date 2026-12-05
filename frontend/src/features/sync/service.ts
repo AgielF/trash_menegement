@@ -49,7 +49,6 @@ async function pullOnce(): Promise<void> {
   // Jika sebelumnya ada error sinkronisasi, JANGAN diam-diam menimpa status UI.
   if (useSyncStore.getState().lastError !== null) return
   try {
-    setSync({ lastError: null })
     const stored = await db.meta.get(LAST_SYNC_KEY)
     const response = await request(
       {
@@ -100,8 +99,9 @@ async function pullOnce(): Promise<void> {
       // Simpan watermark baik pada sync pertama maupun sync inkremental.
       await db.meta.put({ key: LAST_SYNC_KEY, value: response.serverTime })
     })
-    setSync({ lastPulledAt: response.serverTime })
     await cleanupInvalidLocalPickups()
+    // `lastError` di-reset null HANYA setelah sinkronisasi benar-benar sukses.
+    setSync({ lastPulledAt: response.serverTime, lastError: null })
   } catch {
     // Catch galat sinkron secara diam: layar tetap menyaji data Dexie.
     setSync({ lastError: 'Sinkronisasi gagal — melanjutkan mode offline.' })

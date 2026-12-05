@@ -1,6 +1,7 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import type { z } from 'zod'
 import { env } from '@/config/env'
+import { showGlobalToast } from '@/shared/components/ui/toast-constants'
 
 export class ApiError extends Error {
   readonly status: number | null
@@ -68,6 +69,10 @@ http.interceptors.response.use(undefined, (error: unknown) => {
               : status >= 500
                 ? 'Terjadi kesalahan pada server. Coba lagi nanti.'
                 : 'Terjadi kesalahan saat mengirim permintaan.'
+  // 429 Too Many Requests: tidak ada retry otomatis; beri tahu pengguna ringan.
+  if (status === 429) {
+    showGlobalToast('Terlalu banyak permintaan, tunggu sebentar.', 'warning')
+  }
   const message = backendMessage ?? fallbackMessage
   return Promise.reject(new ApiError(message, status, error.code ?? null))
 })

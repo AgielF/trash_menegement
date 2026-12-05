@@ -1,12 +1,13 @@
 import { useUang } from './useUang'
 import { CurvedHeader } from '@/shared/components/ui/CurvedHeader'
 import type { StatsRange } from '@/features/pickups/schemas'
+import { formatWibDateLabel, formatWibTime } from '@/shared/lib/date'
 import { formatRupiah } from './clamp'
 
 /**
  * F14 — Rekap uang masuk. Sumber: GET /pickups/stats (server, kalender WIB)
  * dengan rentang hari ini/minggu/bulan; offline → hitungan Dexie (hanya hari ini).
- * Riwayat rincian: pembayaran aktif hari ini dari Dexie.
+ * Rincian pembayaran dari server; saat offline gunakan riwayat lokal Dexie.
  */
 
 const RANGE_LABELS: Record<StatsRange, string> = {
@@ -17,8 +18,20 @@ const RANGE_LABELS: Record<StatsRange, string> = {
 
 const RANGES: readonly StatsRange[] = ['today', 'week', 'month']
 
+function formatPaymentMethod(method: string): string {
+  switch (method.toLowerCase()) {
+    case 'tunai':
+      return 'Tunai'
+    case 'qris':
+      return 'QRIS'
+    default:
+      return method
+  }
+}
+
 export function UangPage(): React.ReactElement {
-  const { range, changeRange, stats, offline, localMoney, history, loading } = useUang()
+  const { range, changeRange, stats, paymentDetails, offline, localMoney, history, loading } =
+    useUang()
 
   return (
     <div className="min-h-[calc(100dvh-3.5rem)] bg-surface pb-6">
@@ -75,37 +88,78 @@ export function UangPage(): React.ReactElement {
               </p>
             ) : null}
 
-            {range === 'today' ? (
-              <div className="mt-5">
-                <h2 className="px-1 text-sm font-bold text-neutral-900">
-                  Riwayat pembayaran hari ini
-                </h2>
-                {history.length === 0 ? (
+            <div className="mt-5">
+              <h2 className="px-1 text-sm font-bold text-neutral-900">Rincian Pemasukan</h2>
+              {stats !== null ? (
+                paymentDetails.length === 0 ? (
                   <p className="mt-2 rounded-2xl bg-white px-4 py-3 text-center text-xs text-neutral-500 shadow-sm">
-                    Belum ada pembayaran tercatat hari ini (lokal).
+                    Belum ada pemasukan pada rentang ini.
                   </p>
                 ) : (
-                  <ul className="mt-2 flex flex-col gap-2" aria-label="Riwayat pembayaran hari ini">
-                    {history.map((payment) => (
+                  <ul className="mt-2 flex flex-col gap-2" aria-label="Rincian pemasukan">
+                    {paymentDetails.map((payment) => {
+                      const paidAt = new Date(payment.paidAt)
+                      return (
+                        <li
+                          key={payment.id}
+                          className="flex items-start justify-between gap-3 rounded-2xl bg-white px-4 py-3 text-sm text-neutral-900 shadow-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">
+                              {payment.house.ownerName}
+                            </p>
+                            <p className="mt-1 text-xs text-neutral-600">
+                              {formatPaymentMethod(payment.method)} · {payment.receiver.fullName}
+                            </p>
+                            <p className="mt-1 text-xs text-neutral-500">
+                              {formatWibDateLabel(paidAt)} · {formatWibTime(paidAt)}
+                            </p>
+                          </div>
+                          <span className="shrink-0 font-bold">{formatRupiah(payment.amount)}</span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )
+              ) : history.length > 0 ? (
+                <ul className="mt-2 flex flex-col gap-2" aria-label="Rincian pemasukan lokal">
+                  {history.map((payment) => {
+                    const paidAt = new Date(payment.paidAt)
+                    return (
                       <li
                         key={payment.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-2.5 text-sm text-neutral-900 shadow-sm"
+                        className="flex items-start justify-between gap-3 rounded-2xl bg-white px-4 py-3 text-sm text-neutral-900 shadow-sm"
                       >
-                        <span className="truncate text-xs text-neutral-600">
-                          {payment.note ?? 'Tanpa catatan'}
-                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">Nama rumah tidak tersedia offline</p>
+                          {payment.note !== null ? (
+                            <p className="mt-1 text-xs text-neutral-600">Catatan: {payment.note}</p>
+                          ) : null}
+                          <p className="mt-1 text-xs text-neutral-600">
+                            Metode dan penerima tidak tersedia offline
+                          </p>
+                          <p className="mt-1 text-xs text-neutral-500">
+                            {formatWibDateLabel(paidAt)} · {formatWibTime(paidAt)}
+                          </p>
+                        </div>
                         <span className="shrink-0 font-bold">{formatRupiah(payment.amount)}</span>
                       </li>
-                    ))}
-                  </ul>
-                )}
-                {offline && history.length === 0 ? (
-                  <p role="status" className="mt-2 text-center text-xs text-neutral-500">
-                    Offline — riwayat disarikan dari data lokal.
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p
+                  role={offline ? 'status' : undefined}
+                  className="mt-2 rounded-2xl bg-white px-4 py-3 text-center text-xs text-neutral-500 shadow-sm"
+                >
+                  {offline
+                    ? range === 'today'
+                      ? 'Tidak ada rincian pembayaran lokal hari ini.'
+                      : 'Rincian rentang ini tidak tersedia offline; data lokal hanya mencakup hari ini.'
+                    : 'Tidak ada rincian server untuk rentang ini.'}
+                </p>
+              )}
+            </div>
           </>
         )}
       </section>

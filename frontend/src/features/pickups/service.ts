@@ -90,10 +90,10 @@ export function mergeTodayPickupRows(
 
 export function isAdminAdjustedToday(row: PickupRow, today: string): boolean {
   return row.skips.some((skip) => {
-    // skipDate bisa `YYYY-MM-DD` atau ISO timestamp; bandingkan sebagai hari WIB `YYYY-MM-DD`.
-    const skipDateStr = toWibDateString(new Date(skip.skipDate))
-    const sameDay = skipDateStr === today || skip.skipDate.split('T')[0] === today
-    return sameDay && skip.source === 'admin_adjustment'
+    // `@db.Date` → 'YYYY-MM-DDT00:00:00.000Z'; bandingkan string 10 karakter pertama.
+    // Tidak memakai `new Date(...)`/`toWibDateString` agar tidak terkena shift UTC vs WIB.
+    const skipDateStr = skip.skipDate.split('T')[0]
+    return skipDateStr === today && skip.source === 'admin_adjustment'
   })
 }
 
@@ -130,9 +130,16 @@ export async function fetchToday(): Promise<readonly TodayPickup[]> {
   return result.records
 }
 
-/** GET /pickups/stats?range=... — fetch live stats so current postponements change the denominator. */
+/** Cache stats TTL 5 menit. Cache key dinamis per `range`. */
+const STATS_CACHE_TTL_MS = 5 * 60 * 1000
+
+/** GET /pickups/stats?range=... — cachedGet (TTL 5m + dedupe); invalidate saat mutasi. */
 export async function fetchStats(range: StatsRange): Promise<StatsResponse> {
-  return request({ method: 'GET', url: '/pickups/stats', params: { range } }, statsResponseSchema)
+  return cachedGet(
+    { method: 'GET', url: '/pickups/stats', params: { range } },
+    statsResponseSchema,
+    { ttl: STATS_CACHE_TTL_MS },
+  )
 }
 
 /**

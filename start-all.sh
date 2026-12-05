@@ -17,6 +17,10 @@ echo "Memulai Database (Docker)..."
 # Menggunakan --wait agar skrip menunggu sampai DB benar-benar siap (Healthy)
 docker compose up -d --wait
 
+# Bersihkan proses lama yang masih memakai port aplikasi sebelum memulai Node.js.
+fuser -k 3000/tcp 2>/dev/null || true
+fuser -k 5173/tcp 2>/dev/null || true
+
 echo "Memulai Backend..."
 # Menggunakan subshell ( ) agar tidak mengubah direktori utama
 (cd backend && npm run start:dev > ../backend.log 2>&1) &
@@ -24,6 +28,22 @@ echo "Memulai Backend..."
 echo "Memulai Frontend (dengan akses jaringan lokal)..."
 # Tambahkan -- --host agar Vite mendengarkan IP 0.0.0.0 (bisa diakses HP)
 (cd frontend && npm run dev -- --host > ../frontend.log 2>&1) &
+
+echo "Menunggu Backend siap..."
+backend_ready=false
+for ((attempt = 1; attempt <= 30; attempt++)); do
+    if curl --silent --fail --max-time 1 http://127.0.0.1:3000/ >/dev/null; then
+        backend_ready=true
+        break
+    fi
+    sleep 1
+done
+
+if [[ "$backend_ready" != true ]]; then
+    echo "Backend belum siap setelah 30 detik. Periksa backend.log."
+    tail -n 40 backend.log
+    exit 1
+fi
 
 echo ""
 echo "Semua service berjalan di background!"
