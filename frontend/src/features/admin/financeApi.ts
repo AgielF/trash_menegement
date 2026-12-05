@@ -188,15 +188,25 @@ export function fetchExpenseSuggestions(): Promise<z.infer<typeof expenseSuggest
   return request({ method: 'GET', url: '/expenses/suggestions' }, expenseSuggestionsSchema)
 }
 
-export function createExpense(data: {
+export interface ExpensePayload {
   categoryId: string
   expenseDate: string
   amount: number
   description: string
   vendorName?: string
   items?: { itemName: string; quantity: number; unit: string; unitPrice: number }[]
-}): Promise<Expense> {
+}
+
+export function createExpense(data: ExpensePayload): Promise<Expense> {
   return request({ method: 'POST', url: '/expenses', data }, expenseSchema)
+}
+
+export function updateExpense(id: string, data: ExpensePayload): Promise<Expense> {
+  return request({ method: 'PATCH', url: `/expenses/${id}`, data }, expenseSchema)
+}
+
+export function deleteExpense(id: string): Promise<Expense> {
+  return request({ method: 'DELETE', url: `/expenses/${id}` }, expenseSchema)
 }
 
 export function voidExpense(id: string, reason: string): Promise<Expense> {

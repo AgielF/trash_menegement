@@ -243,7 +243,16 @@ export function ExpenseTab({ categories, showToast }: ExpenseTabProps): React.Re
         ) : null}
       </form>
 
-      <ExpenseHistory categories={categories} history={history} showToast={showToast} />
+      <ExpenseHistory
+        categories={categories}
+        history={history}
+        showToast={showToast}
+        suggestions={suggestions.items}
+        units={suggestions.units}
+        onChanged={async () => {
+          await Promise.all([history.reload(), suggestions.reload()])
+        }}
+      />
     </div>
   )
 }

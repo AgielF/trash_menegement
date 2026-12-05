@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { getTodayWib } from '../../common/utils/wib-date.util';
 import { CreateExpenseCategoryDto } from './dto/create-expense-category.dto';
@@ -123,6 +124,71 @@ export class ExpensesService {
   }
 
   async createExpense(dto: CreateExpenseDto, recordedBy: string) {
+    const data = await this.buildExpenseData(dto, recordedBy, this.prisma);
+    return this.prisma.expense.create({
+      data,
+      include: { category: true, items: true, receipts: true },
+    });
+  }
+
+  async updateExpense(id: string, dto: CreateExpenseDto, editedBy: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.expense.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('Pengeluaran tidak ditemukan');
+      if (current.voidedAt)
+        throw new BadRequestException('Pengeluaran sudah dibatalkan');
+
+      const data = await this.buildExpenseData(dto, editedBy, tx);
+      const voided = await tx.expense.updateMany({
+        where: { id, voidedAt: null },
+        data: {
+          voidedAt: new Date(),
+          voidedBy: editedBy,
+          voidReason: 'Dibatalkan karena diedit',
+        },
+      });
+      if (voided.count !== 1) {
+        throw new BadRequestException('Pengeluaran sudah dibatalkan');
+      }
+
+      return tx.expense.create({
+        data,
+        include: { category: true, items: true, receipts: true },
+      });
+    });
+  }
+
+  async deleteExpense(id: string, voidedBy: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.expense.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('Pengeluaran tidak ditemukan');
+      if (current.voidedAt)
+        throw new BadRequestException('Pengeluaran sudah dibatalkan');
+
+      const result = await tx.expense.updateMany({
+        where: { id, voidedAt: null },
+        data: {
+          voidedAt: new Date(),
+          voidedBy,
+          voidReason: 'Dihapus oleh admin',
+        },
+      });
+      if (result.count !== 1) {
+        throw new BadRequestException('Pengeluaran sudah dibatalkan');
+      }
+
+      return tx.expense.findUniqueOrThrow({
+        where: { id },
+        include: { category: true, items: true, receipts: true },
+      });
+    });
+  }
+
+  private async buildExpenseData(
+    dto: CreateExpenseDto,
+    recordedBy: string,
+    client: Pick<Prisma.TransactionClient, 'expenseCategory'>,
+  ) {
     const date = this.parseBusinessDate(dto.expenseDate);
     if (date > getTodayWib()) {
       throw new BadRequestException(
@@ -130,7 +196,7 @@ export class ExpensesService {
       );
     }
 
-    const category = await this.prisma.expenseCategory.findUnique({
+    const category = await client.expenseCategory.findUnique({
       where: { id: dto.categoryId },
     });
     if (!category || !category.isActive) {
@@ -170,18 +236,15 @@ export class ExpensesService {
       );
     }
 
-    return this.prisma.expense.create({
-      data: {
-        categoryId: category.id,
-        expenseDate: date,
-        amount: dto.amount,
-        description: dto.description.trim(),
-        vendorName: dto.vendorName?.trim() || null,
-        recordedBy,
-        items: itemData.length > 0 ? { create: itemData } : undefined,
-      },
-      include: { category: true, items: true, receipts: true },
-    });
+    return {
+      categoryId: category.id,
+      expenseDate: date,
+      amount: dto.amount,
+      description: dto.description.trim(),
+      vendorName: dto.vendorName?.trim() || null,
+      recordedBy,
+      items: itemData.length > 0 ? { create: itemData } : undefined,
+    };
   }
 
   async voidExpense(id: string, reason: string, voidedBy: string) {

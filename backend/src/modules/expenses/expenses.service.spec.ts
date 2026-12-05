@@ -12,9 +12,13 @@ describe('ExpensesService', () => {
       findMany: jest.Mock;
       count: jest.Mock;
       create: jest.Mock;
+      findUnique: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
+      updateMany: jest.Mock;
     };
     expenseCategory: { findUnique: jest.Mock };
     expenseItem: { findMany: jest.Mock };
+    $transaction: jest.Mock;
   };
 
   beforeEach(() => {
@@ -23,9 +27,15 @@ describe('ExpensesService', () => {
         findMany: jest.fn(),
         count: jest.fn(),
         create: jest.fn(),
+        findUnique: jest.fn(),
+        findUniqueOrThrow: jest.fn(),
+        updateMany: jest.fn(),
       },
       expenseCategory: { findUnique: jest.fn() },
       expenseItem: { findMany: jest.fn() },
+      $transaction: jest.fn((callback: (tx: typeof prisma) => unknown) =>
+        callback(prisma),
+      ),
     };
     service = new ExpensesService(prisma as unknown as PrismaService);
   });
@@ -68,6 +78,117 @@ describe('ExpensesService', () => {
         }),
       }),
     );
+  });
+
+  it('soft-deletes an expense with the admin audit fields', async () => {
+    const activeExpense = { id: 'expense-1', voidedAt: null };
+    const voidedExpense = { ...activeExpense, voidedAt: new Date() };
+    prisma.expense.findUnique.mockResolvedValue(activeExpense);
+    prisma.expense.updateMany.mockResolvedValue({ count: 1 });
+    prisma.expense.findUniqueOrThrow.mockResolvedValue(voidedExpense);
+
+    await service.deleteExpense('expense-1', 'admin-1');
+
+    expect(prisma.expense.updateMany).toHaveBeenCalledWith({
+      where: { id: 'expense-1', voidedAt: null },
+      data: expect.objectContaining({
+        voidedBy: 'admin-1',
+        voidReason: 'Dihapus oleh admin',
+        voidedAt: expect.any(Date),
+      }),
+    });
+    expect(prisma.expense.findUniqueOrThrow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'expense-1' },
+        include: { category: true, items: true, receipts: true },
+      }),
+    );
+  });
+
+  it('does not soft-delete an expense that is already void', async () => {
+    prisma.expense.findUnique.mockResolvedValue({
+      id: 'expense-1',
+      voidedAt: new Date(),
+    });
+
+    await expect(service.deleteExpense('expense-1', 'admin-1')).rejects.toThrow(
+      'Pengeluaran sudah dibatalkan',
+    );
+    expect(prisma.expense.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('edits by voiding the old row and creating a replacement with new items', async () => {
+    const activeExpense = { id: 'expense-1', voidedAt: null };
+    prisma.expense.findUnique.mockResolvedValue(activeExpense);
+    prisma.expenseCategory.findUnique.mockResolvedValue({
+      id: 'category-1',
+      kind: 'operasional',
+      isActive: true,
+    });
+    prisma.expense.updateMany.mockResolvedValue({ count: 1 });
+    prisma.expense.create.mockResolvedValue({ id: 'expense-2' });
+    const dto: CreateExpenseDto = {
+      categoryId: 'category-1',
+      expenseDate: '2026-11-20',
+      amount: 6000,
+      description: 'Pengeluaran revisi',
+      items: [
+        { itemName: 'Kantong', quantity: 2, unit: 'pak', unitPrice: 3000 },
+      ],
+    };
+
+    const result = await service.updateExpense('expense-1', dto, 'admin-1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.expense.updateMany).toHaveBeenCalledWith({
+      where: { id: 'expense-1', voidedAt: null },
+      data: expect.objectContaining({
+        voidedBy: 'admin-1',
+        voidReason: 'Dibatalkan karena diedit',
+        voidedAt: expect.any(Date),
+      }),
+    });
+    expect(prisma.expense.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          categoryId: 'category-1',
+          recordedBy: 'admin-1',
+          description: 'Pengeluaran revisi',
+          items: {
+            create: [
+              expect.objectContaining({
+                itemName: 'Kantong',
+                quantity: 2,
+                unitPrice: 3000,
+                lineTotal: 6000,
+              }),
+            ],
+          },
+        }),
+      }),
+    );
+    expect(result).toEqual({ id: 'expense-2' });
+  });
+
+  it('rejects editing an already void expense without creating a replacement', async () => {
+    prisma.expense.findUnique.mockResolvedValue({
+      id: 'expense-1',
+      voidedAt: new Date(),
+    });
+
+    await expect(
+      service.updateExpense(
+        'expense-1',
+        {
+          categoryId: 'category-1',
+          expenseDate: '2026-11-20',
+          amount: 1000,
+          description: 'Revisi',
+        },
+        'admin-1',
+      ),
+    ).rejects.toThrow('Pengeluaran sudah dibatalkan');
+    expect(prisma.expense.create).not.toHaveBeenCalled();
   });
 
   it('accepts a manually entered amount without item details on non-barang categories', async () => {

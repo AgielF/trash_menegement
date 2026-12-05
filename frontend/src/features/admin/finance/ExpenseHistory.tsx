@@ -1,16 +1,21 @@
 import { useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { ApiError } from '@/shared/api/http'
 import { Button } from '@/shared/components/ui/Button'
+import { Dialog } from '@/shared/components/ui/Dialog'
 import { TextField } from '@/shared/components/ui/TextField'
-import { VoidReasonDialog } from '@/shared/components/ui/VoidReasonDialog'
 import type { Expense, ExpenseCategory } from '../financeApi'
-import { voidExpense } from '../financeApi'
+import { deleteExpense, updateExpense, type ExpenseSuggestion } from '../financeApi'
 import type { useExpenseHistory } from './useExpenseHistory'
+import { EditExpenseDialog } from './EditExpenseDialog'
 
 interface ExpenseHistoryProps {
   categories: ExpenseCategory[]
   showToast: (message: string, type: 'success' | 'error') => void
   history: ReturnType<typeof useExpenseHistory>
+  suggestions: ExpenseSuggestion[]
+  units: string[]
+  onChanged: () => Promise<void>
 }
 
 const rupiah = (amount: number): string => `Rp ${amount.toLocaleString('id-ID')}`
@@ -19,10 +24,14 @@ export function ExpenseHistory({
   categories,
   showToast,
   history,
+  suggestions,
+  units,
+  onChanged,
 }: ExpenseHistoryProps): React.ReactElement {
-  const [voidTarget, setVoidTarget] = useState<Expense | null>(null)
-  const [voidBusy, setVoidBusy] = useState(false)
-  const [voidError, setVoidError] = useState<string | null>(null)
+  const [editTarget, setEditTarget] = useState<Expense | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   function updateFilter<K extends keyof typeof history.draftFilters>(
     key: K,
@@ -31,23 +40,34 @@ export function ExpenseHistory({
     history.setDraftFilters((current) => ({ ...current, [key]: value }))
   }
 
-  async function confirmVoid(reason: string): Promise<void> {
-    if (!voidTarget) return
-    setVoidBusy(true)
-    setVoidError(null)
+  async function saveEdit(payload: Parameters<typeof updateExpense>[1]): Promise<void> {
+    if (!editTarget) return
+    await updateExpense(editTarget.id, payload)
+    await onChanged()
+    showToast('Pengeluaran diperbarui; versi lama tetap tersimpan sebagai void.', 'success')
+    setEditTarget(null)
+  }
+
+  async function confirmDelete(): Promise<void> {
+    if (!deleteTarget) return
+    setDeleteBusy(true)
+    setDeleteError(null)
     try {
-      await voidExpense(voidTarget.id, reason)
-      await history.reload()
-      showToast('Pengeluaran dibatalkan dan tetap tersimpan di riwayat.', 'success')
-      setVoidTarget(null)
+      await deleteExpense(deleteTarget.id)
+      await onChanged()
+      showToast(
+        'Pengeluaran dihapus dari daftar aktif dan tetap tersimpan sebagai void.',
+        'success',
+      )
+      setDeleteTarget(null)
     } catch (caught: unknown) {
       const message =
         caught instanceof ApiError || caught instanceof Error
           ? caught.message
-          : 'Gagal membatalkan pengeluaran.'
-      setVoidError(message)
+          : 'Gagal menghapus pengeluaran.'
+      setDeleteError(message)
     } finally {
-      setVoidBusy(false)
+      setDeleteBusy(false)
     }
   }
 
@@ -119,7 +139,7 @@ export function ExpenseHistory({
         <div className="grid grid-cols-2 gap-2">
           <TextField
             name="expense-filter-start-date"
-            label="Dari tanggal (WIB)"
+            label="Dari tanggal"
             type="date"
             value={history.draftFilters.startDate}
             onChange={(value) => {
@@ -129,7 +149,7 @@ export function ExpenseHistory({
           />
           <TextField
             name="expense-filter-end-date"
-            label="Sampai tanggal (WIB)"
+            label="Sampai tanggal"
             type="date"
             value={history.draftFilters.endDate}
             onChange={(value) => {
@@ -190,17 +210,33 @@ export function ExpenseHistory({
               Dibatalkan: {expense.voidReason}
             </p>
           ) : (
-            <button
-              type="button"
-              disabled={history.loading || voidBusy}
-              onClick={() => {
-                setVoidError(null)
-                setVoidTarget(expense)
-              }}
-              className="mt-3 text-xs font-bold text-red-600 disabled:opacity-50"
-            >
-              Void dengan alasan
-            </button>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                aria-label={`Edit ${expense.description}`}
+                title="Edit pengeluaran"
+                disabled={history.loading || deleteBusy}
+                onClick={() => {
+                  setEditTarget(expense)
+                }}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface text-brand focus-visible:ring-2 focus-visible:ring-action disabled:opacity-50"
+              >
+                <Pencil aria-hidden="true" className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Hapus ${expense.description}`}
+                title="Hapus pengeluaran"
+                disabled={history.loading || deleteBusy}
+                onClick={() => {
+                  setDeleteError(null)
+                  setDeleteTarget(expense)
+                }}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-red-50 text-red-600 focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-50"
+              >
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
           )}
         </article>
       ))}
@@ -218,17 +254,47 @@ export function ExpenseHistory({
           />
         ) : null}
       </div>
-      {voidTarget ? (
-        <VoidReasonDialog
-          title="Batalkan pengeluaran?"
-          subtitle={`${voidTarget.description} · ${rupiah(voidTarget.amount)}`}
-          busy={voidBusy}
-          error={voidError}
-          onConfirm={confirmVoid}
+      {editTarget ? (
+        <EditExpenseDialog
+          key={editTarget.id}
+          expense={editTarget}
+          categories={categories}
+          suggestions={suggestions}
+          units={units}
+          onSave={saveEdit}
           onCancel={() => {
-            setVoidTarget(null)
+            setEditTarget(null)
           }}
         />
+      ) : null}
+      {deleteTarget ? (
+        <Dialog
+          title="Hapus pengeluaran?"
+          subtitle={`${deleteTarget.description} · ${rupiah(deleteTarget.amount)}. Data akan tetap tersimpan sebagai void.`}
+          error={deleteError}
+          onClose={() => {
+            if (!deleteBusy) setDeleteTarget(null)
+          }}
+        >
+          <div className="flex justify-end gap-2">
+            <Button
+              label="Batal"
+              variant="pill-green"
+              disabled={deleteBusy}
+              onClick={() => {
+                setDeleteTarget(null)
+              }}
+            />
+            <Button
+              label="Hapus"
+              variant="destructive"
+              loading={deleteBusy}
+              onClick={() => {
+                void confirmDelete()
+              }}
+            />
+          </div>
+        </Dialog>
       ) : null}
     </section>
   )

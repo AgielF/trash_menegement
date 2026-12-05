@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -59,6 +60,23 @@ export class ExpensesController {
     @CurrentUser('id') adminId: string,
   ) {
     return this.expensesService.createExpense(dto, adminId);
+  }
+
+  @Patch(':id')
+  updateExpense(
+    @Param('id') id: string,
+    @Body() dto: CreateExpenseDto,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.expensesService.updateExpense(id, dto, adminId);
+  }
+
+  @Delete(':id')
+  deleteExpense(
+    @Param('id') id: string,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.expensesService.deleteExpense(id, adminId);
   }
 
   @Patch(':id/void')
