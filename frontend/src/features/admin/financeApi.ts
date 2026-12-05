@@ -1,5 +1,14 @@
 import { z } from 'zod'
 import { request } from '@/shared/api/http'
+import { cachedGet, invalidateCache } from '@/shared/api/requestCache'
+import { fetchAdminCollectors } from './api'
+
+const FINANCE_GET_TTL_MS = 90_000
+
+function invalidateExpenseReads(): void {
+  invalidateCache('/expenses')
+  invalidateCache('/reports/cash')
+}
 
 export const expenseCategorySchema = z.object({
   id: z.string(),
@@ -181,11 +190,15 @@ export interface ExpenseListQuery {
 }
 
 export function fetchExpenses(params: ExpenseListQuery = {}): Promise<ExpenseList> {
-  return request({ method: 'GET', url: '/expenses', params }, expenseListSchema)
+  return cachedGet({ method: 'GET', url: '/expenses', params }, expenseListSchema, {
+    ttl: FINANCE_GET_TTL_MS,
+  })
 }
 
 export function fetchExpenseSuggestions(): Promise<z.infer<typeof expenseSuggestionsSchema>> {
-  return request({ method: 'GET', url: '/expenses/suggestions' }, expenseSuggestionsSchema)
+  return cachedGet({ method: 'GET', url: '/expenses/suggestions' }, expenseSuggestionsSchema, {
+    ttl: FINANCE_GET_TTL_MS,
+  })
 }
 
 export interface ExpensePayload {
@@ -198,23 +211,41 @@ export interface ExpensePayload {
 }
 
 export function createExpense(data: ExpensePayload): Promise<Expense> {
-  return request({ method: 'POST', url: '/expenses', data }, expenseSchema)
+  return request({ method: 'POST', url: '/expenses', data }, expenseSchema).then((expense) => {
+    invalidateExpenseReads()
+    return expense
+  })
 }
 
 export function updateExpense(id: string, data: ExpensePayload): Promise<Expense> {
-  return request({ method: 'PATCH', url: `/expenses/${id}`, data }, expenseSchema)
+  return request({ method: 'PATCH', url: `/expenses/${id}`, data }, expenseSchema).then(
+    (expense) => {
+      invalidateExpenseReads()
+      return expense
+    },
+  )
 }
 
 export function deleteExpense(id: string): Promise<Expense> {
-  return request({ method: 'DELETE', url: `/expenses/${id}` }, expenseSchema)
+  return request({ method: 'DELETE', url: `/expenses/${id}` }, expenseSchema).then((expense) => {
+    invalidateExpenseReads()
+    return expense
+  })
 }
 
 export function voidExpense(id: string, reason: string): Promise<Expense> {
-  return request({ method: 'PATCH', url: `/expenses/${id}/void`, data: { reason } }, expenseSchema)
+  return request(
+    { method: 'PATCH', url: `/expenses/${id}/void`, data: { reason } },
+    expenseSchema,
+  ).then((expense) => {
+    invalidateExpenseReads()
+    return expense
+  })
 }
 
-export function fetchFinanceCollectors(): Promise<FinanceCollector[]> {
-  return request({ method: 'GET', url: '/admin/collectors' }, collectorSchema.array())
+export async function fetchFinanceCollectors(): Promise<FinanceCollector[]> {
+  const collectors = await fetchAdminCollectors()
+  return collectors.map(({ id, fullName }) => ({ id, fullName }))
 }
 
 export function fetchCashHandovers(): Promise<CashHandover[]> {
@@ -245,8 +276,9 @@ export function fetchCollectorBalances(): Promise<CollectorBalance[]> {
 }
 
 export function fetchCashReport(startDate: string, endDate: string): Promise<CashReport> {
-  return request(
+  return cachedGet(
     { method: 'GET', url: '/reports/cash', params: { startDate, endDate } },
     cashReportSchema,
+    { ttl: FINANCE_GET_TTL_MS },
   )
 }

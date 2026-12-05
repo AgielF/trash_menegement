@@ -1,29 +1,13 @@
-import { useEffect, useState } from 'react'
-import { fetchMySchedule, type MyScheduleDay } from '../service'
+import type { MyScheduleDay } from '../service'
 import { formatWibDateLabel } from '@/shared/lib/date'
 
-/** "Jadwal Saya" — 7 hari ke depan; diambil sekali saat mount (tidak memicu loop 429). */
-export function MyScheduleList(): React.ReactElement {
-  const [days, setDays] = useState<readonly MyScheduleDay[]>([])
-  const [loading, setLoading] = useState(true)
+interface MyScheduleListProps {
+  days: readonly MyScheduleDay[]
+  loading: boolean
+}
 
-  useEffect(() => {
-    const cancelled = { value: false }
-    void fetchMySchedule()
-      .then((rows) => {
-        if (!cancelled.value) setDays(rows)
-      })
-      .catch(() => {
-        if (!cancelled.value) setDays([])
-      })
-      .finally(() => {
-        if (!cancelled.value) setLoading(false)
-      })
-    return () => {
-      cancelled.value = true
-    }
-  }, [])
-
+/** "Jadwal Saya" — presentasi data yang dimuat oleh HouseListPage. */
+export function MyScheduleList({ days, loading }: MyScheduleListProps): React.ReactElement {
   return (
     <section
       className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm"

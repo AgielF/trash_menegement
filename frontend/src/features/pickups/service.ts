@@ -314,5 +314,5 @@ export async function fetchMySchedule(): Promise<readonly MyScheduleDay[]> {
       reason: z.string().nullable(),
     }),
   )
-  return request({ method: 'GET', url: '/pickups/my-schedule' }, schema)
+  return cachedGet({ method: 'GET', url: '/pickups/my-schedule' }, schema)
 }

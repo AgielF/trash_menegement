@@ -40,6 +40,8 @@ export function HouseListPage(): React.ReactElement {
     recordPickup,
     skipPickup,
   } = useHouseList()
+  const [scheduleDays, setScheduleDays] = useState<readonly MyScheduleDay[]>([])
+  const [scheduleLoading, setScheduleLoading] = useState(true)
   const [skipRecord, setSkipRecord] = useState<PickupRow | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
   const [sacksCount, setSacksCount] = useState<Record<string, number>>({})
@@ -78,22 +80,24 @@ export function HouseListPage(): React.ReactElement {
   const today = todayKey()
   const firstAdjustmentSkip = adminAdjustments[0]?.skips.find((s) => s.skipDate === today)
   const delayReason = firstAdjustmentSkip?.reason.replace(/^Ditunda admin:\s*/, '') ?? ''
-  // Sumber tunggal penundaan: data Jadwal Saya (/pickups/my-schedule).
-  const [todaySchedule, setTodaySchedule] = useState<MyScheduleDay | null>(null)
   useEffect(() => {
     const cancelled = { value: false }
     void fetchMySchedule()
-      .then((rows) => {
-        if (!cancelled.value) setTodaySchedule(rows.find((d) => d.date === today) ?? null)
+      .then((days) => {
+        if (!cancelled.value) setScheduleDays(days)
       })
       .catch(() => {
-        if (!cancelled.value) setTodaySchedule(null)
+        if (!cancelled.value) setScheduleDays([])
+      })
+      .finally(() => {
+        if (!cancelled.value) setScheduleLoading(false)
       })
     return () => {
       cancelled.value = true
     }
   }, [today])
 
+  const todaySchedule = scheduleDays.find((day) => day.date === today) ?? null
   // Penundaan hari ini: sumber tunggal "Jadwal Saya". (admin-adjustments tidak lagi menentukan.)
   const isPostponed = todaySchedule?.isPostponed ?? false
   const postponedReason = todaySchedule?.reason ?? (delayReason !== '' ? delayReason : null)
@@ -165,7 +169,7 @@ export function HouseListPage(): React.ReactElement {
         ) : null}
 
         {/* Jadwal Saya: ringkasan 7 hari ke depan */}
-        <MyScheduleList />
+        <MyScheduleList days={scheduleDays} loading={scheduleLoading} />
 
         {isPostponed ? null : loading ? ( // hari ini ditunda → JANGAN render daftar rumah / HouseCard; banner tunggal di atas + Jadwal Saya.
           <p className="text-center text-xs text-neutral-500" aria-busy="true">

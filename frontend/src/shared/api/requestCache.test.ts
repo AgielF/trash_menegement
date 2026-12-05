@@ -138,6 +138,45 @@ describe('lapisan cache GET (anti-429 throttler 10 req/menit)', () => {
     }
   })
 
+  it('respons in-flight lama tidak mengisi cache lagi setelah invalidasi', async () => {
+    resetRequestCache()
+    let resolveOld: ((response: { data: { a: number } }) => void) | undefined
+    let resolveNew: ((response: { data: { a: number } }) => void) | undefined
+    const oldResponse = new Promise<{ data: { a: number } }>((resolve) => {
+      resolveOld = resolve
+    })
+    const newResponse = new Promise<{ data: { a: number } }>((resolve) => {
+      resolveNew = resolve
+    })
+    let calls = 0
+    const spy = vi.spyOn(http, 'request').mockImplementation(() => {
+      calls += 1
+      return calls === 1 ? oldResponse : newResponse
+    })
+    try {
+      const oldRequest = cachedGet({ url: '/expenses', params: { page: 1 } }, schema, {
+        now: () => T0,
+      })
+      invalidateCache('/expenses')
+      const newRequest = cachedGet({ url: '/expenses', params: { page: 1 } }, schema, {
+        now: () => T0,
+      })
+
+      expect(spy).toHaveBeenCalledTimes(2)
+      resolveNew?.({ data: { a: 2 } })
+      await expect(newRequest).resolves.toEqual({ a: 2 })
+      resolveOld?.({ data: { a: 1 } })
+      await expect(oldRequest).resolves.toEqual({ a: 1 })
+
+      await expect(
+        cachedGet({ url: '/expenses', params: { page: 1 } }, schema, { now: () => T0 }),
+      ).resolves.toEqual({ a: 2 })
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('isFresh patuh batas tepat TTL', () => {
     const entry = { value: 1, fetchedAt: 0 }
     expect(isFresh(entry, 15_000 - 1)).toBe(true)

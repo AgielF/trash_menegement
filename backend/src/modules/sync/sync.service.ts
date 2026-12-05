@@ -224,10 +224,7 @@ export class SyncService {
     for (const [index, item] of items.entries()) {
       const id = String(item.id ?? `index-${index}`);
       // SEMENTARA (debug): lihat payload persis saat sinkronisasi pickup.
-      // eslint-disable-next-line no-console
-      console.log(
-        `[syncPickups] id=${id} payload=${JSON.stringify(item)}`,
-      );
+      console.log(`[syncPickups] id=${id} payload=${JSON.stringify(item)}`);
       try {
         const server = await this.prisma.pickupRecord.findUnique({
           where: { id },
@@ -239,7 +236,9 @@ export class SyncService {
         // Jika payload `sudah_diambil`, bagsCount TIDAK BOLEH 0/null; bagsCount 0/null
         // selalu dipaksa `belum_diambil`. Simpan `pickupStatus` yang sudah divalidasi ini.
         const isPickedUp = hasValidBags;
-        const validatedPickupStatus = isPickedUp ? 'sudah_diambil' : 'belum_diambil';
+        const validatedPickupStatus = isPickedUp
+          ? 'sudah_diambil'
+          : 'belum_diambil';
 
         // IDOR guard: record milik petugas lain tidak boleh diubah.
         if (server && server.collectorId !== collectorId) {
@@ -258,25 +257,15 @@ export class SyncService {
         const dueDate = asDate(item.dueDate);
         if (server || dueDate) {
           const calculatedAmount = isPickedUp ? sacksCount * FEE_PER_SACK : 0;
-          const paidAggregate =
-            server && isPickedUp
-              ? await this.prisma.payment.aggregate({
-                  where: { recordId: server.id, voidedAt: null },
-                  _sum: { amount: true },
-                })
-              : null;
-          const activePaid = paidAggregate?._sum.amount ?? 0;
           const data = {
             pickupStatus: validatedPickupStatus,
-            pickedAt: isPickedUp ? (asDate(item.pickedAt) ?? undefined) : undefined,
+            pickedAt: isPickedUp
+              ? (asDate(item.pickedAt) ?? undefined)
+              : undefined,
             bagsCount: sacksCount ?? 0,
             feeAmount: calculatedAmount,
             paymentStatus: isPickedUp
-              ? calculatedAmount === 0 || activePaid >= calculatedAmount
-                ? 'lunas'
-                : activePaid > 0
-                  ? 'sebagian'
-                  : 'belum_bayar'
+              ? 'belum_bayar'
               : asText(item.paymentStatus),
           };
 
@@ -287,82 +276,115 @@ export class SyncService {
             }
             // IDOR guard: record baru hanya boleh jatuh pada rumah milik
             // petugas yang melakukan push (offline craft rumah orang = konflik).
-            const house = await this.prisma.house.findUnique({
-              where: { id: asText(item.houseId) ?? '' },
-            });
-            // houseId basi (rumah tidak ada): BUKAN konflik update → 404.
-            if (!house) {
-              throw new NotFoundException(
-                `Rumah tidak ditemukan (houseId basi): ${String(item.houseId)}`,
-              );
-            }
-            // Pickup dapat mengklaim rumah yang belum ditugaskan; rumah milik
-            // petugas lain tetap konflik. Non-pickup tidak boleh meng-assign.
-            if (house.collectorId === null && isPickedUp) {
-              await this.prisma.house.updateMany({
-                where: { id: house.id, collectorId: null },
-                data: { collectorId },
+            const created = await this.prisma.$transaction(async (tx) => {
+              const house = await tx.house.findUnique({
+                where: { id: asText(item.houseId) ?? '' },
               });
-            }
-            const currentHouse = await this.prisma.house.findUnique({
-              where: { id: house.id },
-              select: { collectorId: true },
-            });
-            // house.collectorId === null (rumah tanpa petugas) tidak menghalangi;
-            // PickupRecord.collectorId diisi petugas. Rumah milik petugas lain → konflik.
-            if (
-              currentHouse !== null &&
-              currentHouse.collectorId !== null &&
-              currentHouse.collectorId !== collectorId
-            ) {
-              conflicts.push(id);
-              continue;
-            }
-            await this.prisma.pickupRecord.create({
-              data: {
-                id,
-                houseId: String(item.houseId),
-                collectorId,
-                dueDate,
-                ...data,
-              },
-            });
-          } else {
-            if (isPickedUp) {
-              const house = await this.prisma.house.findUnique({
-                where: { id: server.houseId },
-                select: { id: true, collectorId: true },
-              });
+              // houseId basi (rumah tidak ada): BUKAN konflik update → 404.
               if (!house) {
                 throw new NotFoundException(
-                  `Rumah untuk catatan pengambilan tidak ditemukan: ${id}`,
+                  `Rumah tidak ditemukan (houseId basi): ${String(item.houseId)}`,
                 );
               }
-              if (house.collectorId === null) {
-                await this.prisma.house.updateMany({
+              // Pickup dapat mengklaim rumah yang belum ditugaskan; rumah milik
+              // petugas lain tetap konflik. Non-pickup tidak boleh meng-assign.
+              if (house.collectorId === null && isPickedUp) {
+                await tx.house.updateMany({
                   where: { id: house.id, collectorId: null },
                   data: { collectorId },
                 });
               }
-              const currentHouse = await this.prisma.house.findUnique({
+              const currentHouse = await tx.house.findUnique({
                 where: { id: house.id },
                 select: { collectorId: true },
               });
               // house.collectorId === null (rumah tanpa petugas) tidak menghalangi;
-            // PickupRecord.collectorId diisi petugas. Rumah milik petugas lain → konflik.
-            if (
-              currentHouse !== null &&
-              currentHouse.collectorId !== null &&
-              currentHouse.collectorId !== collectorId
-            ) {
+              // PickupRecord.collectorId diisi petugas. Rumah milik petugas lain → konflik.
+              if (
+                currentHouse !== null &&
+                currentHouse.collectorId !== null &&
+                currentHouse.collectorId !== collectorId
+              ) {
+                return false;
+              }
+              await tx.pickupRecord.create({
+                data: {
+                  id,
+                  houseId: String(item.houseId),
+                  collectorId,
+                  dueDate,
+                  ...data,
+                },
+              });
+              return true;
+            });
+            if (!created) {
+              conflicts.push(id);
+              continue;
+            }
+          } else {
+            if (isPickedUp) {
+              const updated = await this.prisma.$transaction(async (tx) => {
+                const house = await tx.house.findUnique({
+                  where: { id: server.houseId },
+                  select: { id: true, collectorId: true },
+                });
+                if (!house) {
+                  throw new NotFoundException(
+                    `Rumah untuk catatan pengambilan tidak ditemukan: ${id}`,
+                  );
+                }
+                if (house.collectorId === null) {
+                  await tx.house.updateMany({
+                    where: { id: house.id, collectorId: null },
+                    data: { collectorId },
+                  });
+                }
+                const currentHouse = await tx.house.findUnique({
+                  where: { id: house.id },
+                  select: { collectorId: true },
+                });
+                // house.collectorId === null (rumah tanpa petugas) tidak menghalangi;
+                // PickupRecord.collectorId diisi petugas. Rumah milik petugas lain → konflik.
+                if (
+                  currentHouse !== null &&
+                  currentHouse.collectorId !== null &&
+                  currentHouse.collectorId !== collectorId
+                ) {
+                  return false;
+                }
+                const paidAggregate = await tx.payment.aggregate({
+                  where: { recordId: server.id, voidedAt: null },
+                  _sum: { amount: true },
+                });
+                const activePaid = paidAggregate._sum.amount ?? 0;
+                const transactionalData = {
+                  ...data,
+                  paymentStatus:
+                    calculatedAmount === 0 || activePaid >= calculatedAmount
+                      ? 'lunas'
+                      : activePaid > 0
+                        ? 'sebagian'
+                        : 'belum_bayar',
+                };
+                await tx.pickupRecord.update({
+                  where: { id },
+                  data: { ...transactionalData, collectorId },
+                });
+                return true;
+              });
+              if (!updated) {
                 conflicts.push(id);
                 continue;
               }
+            } else {
+              await this.prisma.$transaction(async (tx) => {
+                await tx.pickupRecord.update({
+                  where: { id },
+                  data: { ...data, collectorId },
+                });
+              });
             }
-            await this.prisma.pickupRecord.update({
-              where: { id },
-              data: { ...data, collectorId },
-            });
           }
           synced.push(id);
         } else {
@@ -398,45 +420,39 @@ export class SyncService {
     for (const [index, item] of items.entries()) {
       const id = String(item.id ?? `index-${index}`);
       try {
-        const server = await this.prisma.payment.findUnique({ where: { id } });
-
-        if (server) {
-          // append-only: pembayaran yang sudah ada tidak diubah (idempoten).
-          synced.push(id);
-          continue;
-        }
-
-        const record = await this.prisma.pickupRecord.findUnique({
-          where: { id: asText(item.recordId) ?? '' },
-        });
-        if (!record) {
-          conflicts.push(id); // catatan pengambilan tidak ada di server
-          continue;
-        }
-        if (record.collectorId !== collectorId) {
-          // IDOR guard: pembayaran hanya untuk record milik petugas ini.
-          conflicts.push(id);
-          continue;
-        }
-
         const amount = asInt(item.amount);
         if (amount === null) {
           conflicts.push(id);
           continue;
         }
 
-        await this.prisma.payment.create({
-          data: {
-            id,
-            recordId: record.id,
-            receivedBy: collectorId,
-            amount,
-            paidAt: asDate(item.paidAt) ?? new Date(),
-            note: asText(item.note),
-          },
-        });
-        // Perbaiki status pembayaran catatan terkait (kasbon bisa lunas).
-        await this.prisma.$transaction(async (tx) => {
+        const result = await this.prisma.$transaction(async (tx) => {
+          const serverPayment = await tx.payment.findUnique({ where: { id } });
+          if (serverPayment) {
+            // append-only: pembayaran yang sudah ada tidak diubah (idempoten).
+            return 'synced' as const;
+          }
+
+          const record = await tx.pickupRecord.findUnique({
+            where: { id: asText(item.recordId) ?? '' },
+          });
+          if (!record || record.collectorId !== collectorId) {
+            // Catatan tidak ada atau bukan milik petugas ini.
+            return 'conflict' as const;
+          }
+
+          await tx.payment.create({
+            data: {
+              id,
+              recordId: record.id,
+              receivedBy: collectorId,
+              amount,
+              paidAt: asDate(item.paidAt) ?? new Date(),
+              note: asText(item.note),
+            },
+          });
+
+          // Pembayaran dan status pickup harus commit/rollback bersama.
           const target = await tx.pickupRecord.findUniqueOrThrow({
             where: { id: record.id },
             include: {
@@ -457,8 +473,10 @@ export class SyncService {
             where: { id: record.id },
             data: { paymentStatus },
           });
+          return 'synced' as const;
         });
-        synced.push(id);
+        if (result === 'conflict') conflicts.push(id);
+        else synced.push(id);
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError) {
           if (error.code === 'P2002') {

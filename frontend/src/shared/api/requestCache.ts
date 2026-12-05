@@ -25,6 +25,7 @@ interface CacheEntry {
 
 const entries = new Map<string, CacheEntry>()
 const inFlight = new Map<string, Promise<unknown>>()
+const invalidationVersions = new Map<string, number>()
 let cooldownUntil = 0
 
 /** Buku kecil murni: entri masih segar bila usianya < TTL. */
@@ -49,8 +50,13 @@ function cacheKey(url: string, params: unknown): string {
 
 /** Hapus cache bila URL diawali prefix (dipakai setelah mutasi, mis. start-day). */
 export function invalidateCache(urlPrefix: string): void {
-  for (const key of entries.keys()) {
-    if (key.startsWith(urlPrefix)) entries.delete(key)
+  const keys = new Set([...entries.keys(), ...inFlight.keys()])
+  for (const key of keys) {
+    if (key.startsWith(urlPrefix)) {
+      entries.delete(key)
+      inFlight.delete(key)
+      invalidationVersions.set(key, (invalidationVersions.get(key) ?? 0) + 1)
+    }
   }
 }
 
@@ -58,6 +64,7 @@ export function invalidateCache(urlPrefix: string): void {
 export function resetRequestCache(): void {
   entries.clear()
   inFlight.clear()
+  invalidationVersions.clear()
   cooldownUntil = 0
 }
 
@@ -102,14 +109,17 @@ export async function cachedGet<S extends z.ZodType>(
     return flight as Promise<z.infer<S>>
   }
 
+  const invalidationVersion = invalidationVersions.get(key) ?? 0
   const fresh = request({ ...config, method: 'GET' }, schema).then(
     (value) => {
-      inFlight.delete(key)
-      entries.set(key, { value, fetchedAt: now() })
+      if (inFlight.get(key) === fresh) inFlight.delete(key)
+      if ((invalidationVersions.get(key) ?? 0) === invalidationVersion) {
+        entries.set(key, { value, fetchedAt: now() })
+      }
       return value
     },
     (error: unknown) => {
-      inFlight.delete(key)
+      if (inFlight.get(key) === fresh) inFlight.delete(key)
       if (error instanceof ApiError && error.status === 429) markRateLimited(now())
       throw error
     },

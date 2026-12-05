@@ -4,10 +4,25 @@ import { PickupsService } from './pickups.service';
 
 describe('PickupsService', () => {
   let service: PickupsService;
+  let prisma: {
+    $transaction: jest.Mock;
+    pickupRecord: { findUnique: jest.Mock; update: jest.Mock };
+    house: { findUnique: jest.Mock; updateMany: jest.Mock };
+    pickupSkip: { upsert: jest.Mock };
+  };
 
   beforeEach(async () => {
+    prisma = {
+      $transaction: jest.fn(),
+      pickupRecord: { findUnique: jest.fn(), update: jest.fn() },
+      house: { findUnique: jest.fn(), updateMany: jest.fn() },
+      pickupSkip: { upsert: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
     const module: TestingModule = await Test.createTestingModule({
-      providers: [PickupsService, { provide: PrismaService, useValue: {} }],
+      providers: [PickupsService, { provide: PrismaService, useValue: prisma }],
     }).compile();
 
     service = module.get<PickupsService>(PickupsService);
@@ -15,5 +30,63 @@ describe('PickupsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it('auto-assigns the house and records a pickup in one transaction', async () => {
+    prisma.pickupRecord.findUnique.mockResolvedValue({
+      id: 'record-1',
+      houseId: 'house-1',
+      pickupStatus: 'belum_diambil',
+      collectorId: 'collector-1',
+    });
+    prisma.house.findUnique
+      .mockResolvedValueOnce({ id: 'house-1', collectorId: null })
+      .mockResolvedValueOnce({ collectorId: 'collector-1' });
+
+    await service.recordPickup('record-1', 'collector-1', { sacksCount: 2 });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.house.updateMany).toHaveBeenCalledWith({
+      where: { id: 'house-1', collectorId: null },
+      data: { collectorId: 'collector-1' },
+    });
+    expect(prisma.pickupRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'record-1' },
+        data: expect.objectContaining({
+          collectorId: 'collector-1',
+          pickupStatus: 'sudah_diambil',
+          bagsCount: 2,
+          feeAmount: 10_000,
+        }),
+      }),
+    );
+  });
+
+  it('auto-assigns the house and upserts a skip in one transaction', async () => {
+    prisma.pickupRecord.findUnique.mockResolvedValue({
+      id: 'record-1',
+      houseId: 'house-1',
+      pickupStatus: 'belum_diambil',
+      collectorId: 'collector-1',
+    });
+    prisma.house.findUnique.mockResolvedValue({ id: 'house-1', collectorId: null });
+
+    await service.skipRecord('record-1', 'collector-1', { reason: 'Jalan tertutup' });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.house.updateMany).toHaveBeenCalledWith({
+      where: { id: 'house-1', collectorId: null },
+      data: { collectorId: 'collector-1' },
+    });
+    expect(prisma.pickupSkip.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { recordId_skipDate: { recordId: 'record-1', skipDate: expect.any(Date) } },
+        create: expect.objectContaining({
+          recordId: 'record-1',
+          reason: 'Jalan tertutup',
+        }),
+      }),
+    );
   });
 });

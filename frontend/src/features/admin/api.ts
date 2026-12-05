@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { http, request } from '@/shared/api/http'
-import { cachedGet } from '@/shared/api/requestCache'
+import { cachedGet, invalidateCache } from '@/shared/api/requestCache'
 
 export const adminHouseSchema = z.object({
   id: z.string().min(1),
@@ -318,12 +318,21 @@ export async function createScheduleAdjustment(data: {
   reasonCategory: 'cuaca' | 'libur' | 'lainnya'
   reasonText: string
 }): Promise<ScheduleAdjustment> {
-  return request({ method: 'POST', url: '/admin/schedules', data }, scheduleAdjustmentSchema)
+  return request({ method: 'POST', url: '/admin/schedules', data }, scheduleAdjustmentSchema).then(
+    (adjustment) => {
+      invalidateCache('/admin/schedules')
+      invalidateCache('/pickups/my-schedule')
+      return adjustment
+    },
+  )
 }
 
 export async function cancelScheduleAdjustment(id: string): Promise<{ success: boolean }> {
-  return request(
+  const result = await request(
     { method: 'POST', url: `/admin/schedules/${id}/cancel` },
     z.object({ success: z.boolean() }),
   )
+  invalidateCache('/admin/schedules')
+  invalidateCache('/pickups/my-schedule')
+  return result
 }
