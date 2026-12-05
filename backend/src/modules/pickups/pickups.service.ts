@@ -31,8 +31,6 @@ export class PickupsService {
    */
   async startDay(collectorId: string) {
     const today = getTodayWib();
-    const todayDay = today.getUTCDay();
-
     const session = await this.prisma.$transaction(async (tx) => {
       const currentSession = await tx.collectionSession.upsert({
         where: {
@@ -52,18 +50,30 @@ export class PickupsService {
           collectorId,
           isActive: true,
           deletedAt: null,
-          pickupDay: todayDay,
+          // Tidak ada syarat `pickupDay == hari ini`: tunggakan yang terlewat
+          // (nextDueDate < hari ini) DAN jadwal normal hari ini (nextDueDate == hari ini).
           nextDueDate: { lte: today },
         },
       });
 
       for (const house of houses) {
+        // Jadwal asli rumah; fallback `today` bila nextDueDate null.
+        const scheduledDueDate = house.nextDueDate ?? today;
+        // Bersihkan data hantu: PickupRecord `belum_diambil` lama dengan
+        // dueDate < today tidak valid lagi. (relasi Payment/PickupSkip onDelete Cascade.)
+        await tx.pickupRecord.deleteMany({
+          where: {
+            houseId: house.id,
+            pickupStatus: 'belum_diambil',
+            dueDate: { lt: today },
+          },
+        });
         await tx.pickupRecord.upsert({
-          where: { houseId_dueDate: { houseId: house.id, dueDate: today } },
+          where: { houseId_dueDate: { houseId: house.id, dueDate: scheduledDueDate } },
           create: {
             houseId: house.id,
             collectorId,
-            dueDate: today,
+            dueDate: scheduledDueDate,
             pickupStatus: 'belum_diambil',
             paymentStatus: 'belum_bayar',
             // Tagihan baru dihitung saat petugas mencatat jumlah karung.
@@ -400,6 +410,8 @@ export class PickupsService {
             ...(postponedIdList.length > 0
               ? { houseId: { notIn: postponedIdList } }
               : {}),
+            // Hanya tunggakan/jadwal hari ini; record hantu di masa depan tidak tampil.
+            dueDate: { lte: endOfTodayWib },
           },
           {
             pickupStatus: 'sudah_diambil',
@@ -479,6 +491,7 @@ export class PickupsService {
       totalHouses: number;
       isPostponed: boolean;
       reason: string | null;
+      houses: Array<{ id: string; ownerName: string; rt: string; gang: string }>;
     }>
   > {
     const today = getTodayWib();
@@ -487,7 +500,7 @@ export class PickupsService {
     const [houses, adjustments] = await Promise.all([
       this.prisma.house.findMany({
         where: { collectorId, deletedAt: null, isActive: true },
-        select: { id: true, areaId: true, pickupDay: true },
+        select: { id: true, areaId: true, pickupDay: true, ownerName: true, rt: true, gang: true },
       }),
       this.prisma.scheduleAdjustment.findMany({
         where: {
@@ -509,6 +522,7 @@ export class PickupsService {
         totalHouses: number;
         isPostponed: boolean;
         reason: string | null;
+        houses: Array<{ id: string; ownerName: string; rt: string; gang: string }>;
       }
     >();
 
@@ -539,9 +553,11 @@ export class PickupsService {
           : null;
 
         const key = `${effectiveDate}|${originalDate ?? ''}`;
+        const houseInfo = { id: house.id, ownerName: house.ownerName, rt: house.rt, gang: house.gang };
         const existing = grouped.get(key);
         if (existing) {
           existing.totalHouses += 1;
+          existing.houses.push(houseInfo);
         } else {
           grouped.set(key, {
             date: effectiveDate,
@@ -549,6 +565,7 @@ export class PickupsService {
             totalHouses: 1,
             isPostponed,
             reason,
+            houses: [houseInfo],
           });
         }
       }

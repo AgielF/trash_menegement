@@ -96,6 +96,21 @@ async function pullOnce(): Promise<void> {
           await db.pickups.put({ ...pickup, house: resolvedHouse })
         }
       }
+      // Rekonsiliasi penuh: `PickupRecord` lokal yang tidak ada di server
+      // (dan tidak pending lokal) dihapus agar tidak tersisa data hantu.
+      const serverIds = new Set(response.pickups.map((p) => p.id))
+      const pendingIds = new Set(
+        pendingOutbox.map((i) => {
+          const prefix = '/pickups/'
+          if (!i.url.startsWith(prefix)) return ''
+          return i.url.slice(prefix.length).split('/')[0] ?? ''
+        }),
+      )
+      const localPickups = await db.pickups.toArray()
+      const toDelete = localPickups
+        .filter((p) => !serverIds.has(p.id) && !pendingIds.has(p.id))
+        .map((p) => p.id)
+      if (toDelete.length > 0) await db.pickups.bulkDelete(toDelete)
       // Simpan watermark baik pada sync pertama maupun sync inkremental.
       await db.meta.put({ key: LAST_SYNC_KEY, value: response.serverTime })
     })

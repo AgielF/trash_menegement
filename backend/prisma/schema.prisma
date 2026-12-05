@@ -142,7 +142,7 @@ model PickupSkip {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  record      PickupRecord        @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  record      PickupRecord        @relation(fields: [recordId], references: [id], onDelete: Cascade)
   adjustment  ScheduleAdjustment? @relation(fields: [adjustmentId], references: [id], onDelete: SetNull)
 
   @@unique([recordId, skipDate])
@@ -163,7 +163,7 @@ model Payment {
   voidedAt           DateTime? @map("voided_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  record     PickupRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  record     PickupRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
   receiver   User         @relation("PaymentReceiver", fields: [receivedBy], references: [id], onDelete: Restrict)
   verifier   User?        @relation("PaymentVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
 

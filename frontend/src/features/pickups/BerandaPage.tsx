@@ -8,6 +8,9 @@ import { getTodayWib, formatWibDateLabel } from '@/shared/lib/date'
 import { useNavigate } from 'react-router-dom'
 import { APP_PATHS } from '@/config/routes'
 import { DashboardStats } from './components/DashboardStats'
+import { useToast } from '@/shared/components/ui/toast-constants'
+import { fetchMySchedule, todayKey, type MyScheduleDay } from './service'
+import { useEffect, useState } from 'react'
 
 export function BerandaPage(): React.ReactElement {
   const navigate = useNavigate()
@@ -26,7 +29,35 @@ export function BerandaPage(): React.ReactElement {
     sync,
   } = useBeranda()
 
+  const { showToast } = useToast()
+  const today = todayKey()
+  const [scheduleDays, setScheduleDays] = useState<readonly MyScheduleDay[]>([])
+  useEffect(() => {
+    const cancelled = { value: false }
+    void fetchMySchedule()
+      .then((rows) => {
+        if (!cancelled.value) setScheduleDays(rows)
+      })
+      .catch(() => {
+        if (!cancelled.value) setScheduleDays([])
+      })
+    return () => {
+      cancelled.value = true
+    }
+  }, [today])
+
+  const todaySchedule = scheduleDays.find((day) => day.date === today)
+  const hasTodayPickup =
+    todaySchedule !== undefined &&
+    (todaySchedule.totalHouses > 0 ||
+      todaySchedule.isPostponed ||
+      scheduleDays.some((d) => d.date === today))
+
   async function onStartDay(): Promise<void> {
+    if (!hasTodayPickup) {
+      showToast('Hari ini bukan jadwal pengambilan sampah Anda.', 'warning')
+      return
+    }
     if (await startDay()) {
       void navigate(APP_PATHS.houses)
     }
@@ -132,7 +163,7 @@ export function BerandaPage(): React.ReactElement {
             label="Mulai Ambil Sampah"
             variant="pill-green"
             loading={starting}
-            disabled={offline}
+            disabled={offline || !hasTodayPickup}
             onClick={() => {
               void onStartDay()
             }}

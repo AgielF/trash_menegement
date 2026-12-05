@@ -107,6 +107,18 @@ export function HouseListPage(): React.ReactElement {
   const isPostponed =
     postponedFromToday !== null || (scheduleDays.length === 0 && adminAdjustments.length > 0)
   const postponedReason = postponedFromToday?.reason ?? (delayReason !== '' ? delayReason : null)
+  // Hari ini ada tugas pengambilan? (jadwal normal hari ini atau pengganti).
+  const todaySchedule = scheduleDays.find((day) => day.date === today) ?? null
+  const hasTodayPickup =
+    (todaySchedule !== null && todaySchedule.totalHouses > 0) || rescheduledToToday !== null
+  // Jika bukan hari pengambilan, cari jadwal terdekat berikutnya.
+  const nextSchedule = scheduleDays.find(
+    (day) => day.date > today && day.totalHouses > 0 && !day.isPostponed,
+  )
+  const nextScheduleLabel =
+    nextSchedule !== undefined
+      ? formatWibShortDateLabel(new Date(`${nextSchedule.date}T00:00:00.000Z`))
+      : null
   const postponedTargetLabel =
     postponedFromToday !== null
       ? formatWibShortDateLabel(new Date(`${postponedFromToday.date}T00:00:00.000Z`))
@@ -212,7 +224,14 @@ export function HouseListPage(): React.ReactElement {
           </p>
         ) : filtered.length === 0 ? (
           <p className="text-center text-sm text-neutral-500">
-            Belum ada rumah hari ini. Coba mulai hari lewat tombol Mulai Ambil Sampah di Beranda.
+            {hasTodayPickup ? (
+              'Semua rumah sudah selesai diambil hari ini. Kerja bagus! 🎉'
+            ) : (
+              <>
+                Hari ini bukan jadwal pengambilan sampah. Jadwal Anda berikutnya adalah hari{' '}
+                {nextScheduleLabel ?? '—'}.
+              </>
+            )}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -236,6 +255,11 @@ export function HouseListPage(): React.ReactElement {
                         : undefined,
                     pendingSync: pendingRecordIds.has(row.id),
                     routeOrder: row.house.routeOrder,
+                    // Tunggakan: dueDate < hari ini, belum diambil, dan rumah memang muncul hari ini.
+                    isOverdue:
+                      row.pickupStatus === 'belum_diambil' &&
+                      row.dueDate.slice(0, 10) < today &&
+                      row.dueDate.slice(0, 10) <= today,
                   }}
                   sacksCount={sacksCount[row.id] ?? 0}
                   onSacksChange={setSacksForHouse}

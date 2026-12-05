@@ -11,6 +11,8 @@ interface CardData extends CardStatusInput {
   pendingSync?: boolean
   routeOrder?: number | null
   skipInfo?: { reason: string; createdAt?: string }
+  /** Jadwal (dueDate) kurang dari hari ini & belum diambil → tunggakan. */
+  isOverdue?: boolean
 }
 
 export interface HouseCardProps {
@@ -69,6 +71,11 @@ export function HouseCard({
           </p>
         </div>
         <div className="shrink-0 text-right">
+          {house.isOverdue === true && status === 'belum_diambil' ? (
+            <span className="mb-1 inline-flex rounded-full bg-red-100 px-2.5 py-1 text-[11px] font-bold text-red-800">
+              Tunggakan
+            </span>
+          ) : null}
           {status === 'skip' ? (
             <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
               Di-skip

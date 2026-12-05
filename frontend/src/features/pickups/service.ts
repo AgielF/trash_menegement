@@ -221,12 +221,15 @@ export async function listTodayFromDb(): Promise<PickupRow[]> {
   // so comparing it with a date-only YYYY-MM-DD excludes same-day records lexically.
   const endOfToday = `${today}T23:59:59.999Z`
   const rows = await db.pickups.where('dueDate').belowOrEqual(endOfToday).toArray()
-  const activeRows = rows.filter(
-    (row) =>
-      (row.pickupStatus === 'belum_diambil' ||
-        (row.pickedAt !== null && toWibDateString(new Date(row.pickedAt)) === today)) &&
-      !isAdminAdjustedToday(row, today),
-  )
+  const activeRows = rows.filter((row) => {
+    if (isAdminAdjustedToday(row, today)) return false
+    if (row.pickupStatus === 'sudah_diambil') {
+      // sudah diambil hari ini
+      return row.pickedAt !== null && toWibDateString(new Date(row.pickedAt)) === today
+    }
+    // belum diambil: hanya tunggakan/jadwal <= hari ini (filter hantu masa depan).
+    return row.dueDate.slice(0, 10) <= today
+  })
   return activeRows.sort((a, b) => {
     const orderA = a.house.routeOrder ?? Number.MAX_SAFE_INTEGER
     const orderB = b.house.routeOrder ?? Number.MAX_SAFE_INTEGER
@@ -322,6 +325,7 @@ export interface MyScheduleDay {
   totalHouses: number
   isPostponed: boolean
   reason: string | null
+  houses: { id: string; ownerName: string; rt: string; gang: string }[]
 }
 
 export async function fetchMySchedule(): Promise<readonly MyScheduleDay[]> {
@@ -332,6 +336,16 @@ export async function fetchMySchedule(): Promise<readonly MyScheduleDay[]> {
       totalHouses: z.number().int(),
       isPostponed: z.boolean(),
       reason: z.string().nullable(),
+      houses: z
+        .array(
+          z.object({
+            id: z.string(),
+            ownerName: z.string(),
+            rt: z.string(),
+            gang: z.string(),
+          }),
+        )
+        .default([]),
     }),
   )
   return cachedGet({ method: 'GET', url: '/pickups/my-schedule' }, schema)
