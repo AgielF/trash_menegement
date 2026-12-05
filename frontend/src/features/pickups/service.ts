@@ -30,10 +30,11 @@ export async function cacheTodayRows(
   adminAdjustmentRows?: readonly TodayPickup[],
 ): Promise<void> {
   const today = todayKey()
+  const endOfToday = `${today}T23:59:59.999Z`
   const rowsById = new Map(rows.map((row) => [row.id, row]))
   for (const row of adminAdjustmentRows ?? []) rowsById.set(row.id, row)
 
-  await db.transaction('rw', db.pickups, async () => {
+  await db.transaction('rw', db.pickups, db.outbox, async () => {
     const remoteRows = [...rowsById.values()]
     const localRows = (await Promise.all(remoteRows.map((row) => db.pickups.get(row.id)))).filter(
       (row): row is PickupRow => row !== undefined,
@@ -44,6 +45,23 @@ export async function cacheTodayRows(
       // Jangan cache record tanpa rumah valid / nama pemilik kosong.
       if (row.house.ownerName.trim() === '') continue
       await db.pickups.put(row)
+    }
+
+    // Rekonsiliasi: hapus record lokal `belum_diambil` yang dueDate <= hari ini
+    // namun sudah tidak ada di respons server (mis. dueDate digeser ke tanggal penundaan),
+    // selama tidak ada mutasi outbox yang masih pending/sending untuk record tersebut.
+    const pendingIds = await collectPickupIds(['pending', 'sending'])
+    const localDueRows = await db.pickups.where('dueDate').belowOrEqual(endOfToday).toArray()
+    const staleIds = localDueRows
+      .filter(
+        (localRow) =>
+          localRow.pickupStatus === 'belum_diambil' &&
+          !rowsById.has(localRow.id) &&
+          !pendingIds.has(localRow.id),
+      )
+      .map((localRow) => localRow.id)
+    if (staleIds.length > 0) {
+      await db.pickups.bulkDelete(staleIds)
     }
   })
 }
@@ -297,9 +315,10 @@ export async function fetchAdminAdjustments(): Promise<readonly TodayPickup[]> {
   )
 }
 
-/** "Jadwal Saya" — 7 hari ke depan untuk rumah/wilayah petugas. */
+/** "Jadwal Saya" — 4 minggu ke depan untuk rumah/wilayah petugas. */
 export interface MyScheduleDay {
   date: string
+  originalDate: string | null
   totalHouses: number
   isPostponed: boolean
   reason: string | null
@@ -309,6 +328,7 @@ export async function fetchMySchedule(): Promise<readonly MyScheduleDay[]> {
   const schema = z.array(
     z.object({
       date: z.string(),
+      originalDate: z.string().nullable().default(null),
       totalHouses: z.number().int(),
       isPostponed: z.boolean(),
       reason: z.string().nullable(),

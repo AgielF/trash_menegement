@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  getNextDateForWeekdayWib,
+  getTodayWib,
+} from '../../common/utils/wib-date.util';
 import { CreateHouseDto } from './dto/create-house.dto';
 import { UpdateHouseDto } from './dto/update-house.dto';
 
@@ -23,6 +27,13 @@ export class HousesService {
     if (collectorId !== undefined)
       await this.ensureApprovedCollector(collectorId);
 
+    const pickupDay = createHouseDto.pickupDay ?? 6;
+    const baseDate =
+      createHouseDto.nextDueDate !== undefined
+        ? new Date(createHouseDto.nextDueDate)
+        : getTodayWib();
+    const nextDueDate = getNextDateForWeekdayWib(pickupDay, baseDate);
+
     const house = await this.prisma.house.create({
       data: {
         ownerName: createHouseDto.ownerName,
@@ -30,8 +41,9 @@ export class HousesService {
         gang: createHouseDto.gang,
         addressNote: createHouseDto.addressNote,
         defaultFee: createHouseDto.defaultFee ?? 5000,
+        pickupDay,
         intervalDays: createHouseDto.intervalDays ?? 7,
-        nextDueDate: new Date(createHouseDto.nextDueDate),
+        nextDueDate,
         collectorId,
         ...(createHouseDto.areaId !== undefined
           ? { areaId: createHouseDto.areaId }
@@ -71,8 +83,20 @@ export class HousesService {
       if (dto.gang !== undefined) data.gang = dto.gang;
       if (dto.addressNote !== undefined) data.addressNote = dto.addressNote;
       if (dto.intervalDays !== undefined) data.intervalDays = dto.intervalDays;
+      const targetPickupDay = dto.pickupDay ?? house.pickupDay;
+      if (dto.pickupDay !== undefined) {
+        data.pickupDay = dto.pickupDay;
+      }
       if (dto.nextDueDate !== undefined) {
-        data.nextDueDate = new Date(dto.nextDueDate);
+        data.nextDueDate = getNextDateForWeekdayWib(
+          targetPickupDay,
+          new Date(dto.nextDueDate),
+        );
+      } else if (
+        dto.pickupDay !== undefined &&
+        dto.pickupDay !== house.pickupDay
+      ) {
+        data.nextDueDate = getNextDateForWeekdayWib(dto.pickupDay);
       }
       if (dto.collectorId !== undefined) {
         data.collectorId = dto.collectorId;

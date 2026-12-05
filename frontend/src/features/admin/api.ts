@@ -10,6 +10,7 @@ export const adminHouseSchema = z.object({
   gang: z.string(),
   addressNote: z.string().nullable(),
   defaultFee: z.number().int(),
+  pickupDay: z.number().int().default(6),
   nextDueDate: z.string().nullable(),
   intervalDays: z.number().int(),
   isActive: z.boolean(),

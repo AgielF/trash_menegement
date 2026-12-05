@@ -295,7 +295,8 @@ export function AdminSchedulesPage(): React.ReactElement {
                               {getScopeLabel(adj.scope, adj.area?.name ?? null)}
                             </h3>
                             <p className="text-sm text-neutral-500">
-                              {formatDate(adj.originalDate)} → {formatDate(adj.newDate)} ·{' '}
+                              Menggeser jadwal tanggal {formatDate(adj.originalDate)} ke tanggal{' '}
+                              {formatDate(adj.newDate)} ·{' '}
                               <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-xs font-medium">
                                 {getReasonLabel(adj.reasonCategory)}
                               </span>
@@ -349,7 +350,8 @@ export function AdminSchedulesPage(): React.ReactElement {
                               {getScopeLabel(adj.scope, adj.area?.name ?? null)}
                             </p>
                             <p className="text-xs text-neutral-500">
-                              {formatDate(adj.originalDate)} → {formatDate(adj.newDate)} ·{' '}
+                              Menggeser jadwal tanggal {formatDate(adj.originalDate)} ke tanggal{' '}
+                              {formatDate(adj.newDate)} ·{' '}
                               <span className="px-1.5 py-0.5 rounded-full bg-neutral-100 text-neutral-600 text-xs">
                                 {getReasonLabel(adj.reasonCategory)}
                               </span>
@@ -464,6 +466,14 @@ export function AdminSchedulesPage(): React.ReactElement {
                   />
                   {formErrors.newDate ? (
                     <p className="mt-1 text-sm text-status-kasbon">{formErrors.newDate}</p>
+                  ) : null}
+                  {formData.originalDate &&
+                  formData.newDate &&
+                  new Date(formData.newDate) > new Date(formData.originalDate) ? (
+                    <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800">
+                      Menggeser jadwal tanggal {formatDate(formData.originalDate)} ke tanggal{' '}
+                      {formatDate(formData.newDate)}
+                    </p>
                   ) : null}
                 </div>
 

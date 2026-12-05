@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
   IsNotEmpty,
 } from 'class-validator';
@@ -35,9 +36,15 @@ export class CreateHouseDto {
   @IsOptional()
   intervalDays?: number;
 
+  @IsInt()
+  @Min(0, { message: 'Hari pengambilan minimal 0 (Minggu)' })
+  @Max(6, { message: 'Hari pengambilan maksimal 6 (Sabtu)' })
+  @IsOptional()
+  pickupDay?: number;
+
   @IsDateString({}, { message: 'Format tanggal harus ISO (YYYY-MM-DD)' })
-  @IsNotEmpty({ message: 'Tanggal jadwal pertama wajib diisi' })
-  nextDueDate: string;
+  @IsOptional()
+  nextDueDate?: string;
 
   @IsUUID()
   @IsOptional()

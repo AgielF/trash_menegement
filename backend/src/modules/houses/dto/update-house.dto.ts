@@ -3,6 +3,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Max,
   Min,
   IsUUID,
   IsNotEmpty,
@@ -35,6 +36,12 @@ export class UpdateHouseDto {
   @Min(1, { message: 'Interval minimal 1 hari' })
   @IsOptional()
   intervalDays?: number;
+
+  @IsInt({ message: 'Hari pengambilan harus bilangan bulat (0-6)' })
+  @Min(0, { message: 'Hari pengambilan minimal 0 (Minggu)' })
+  @Max(6, { message: 'Hari pengambilan maksimal 6 (Sabtu)' })
+  @IsOptional()
+  pickupDay?: number;
 
   @IsDateString({}, { message: 'Format tanggal harus ISO (YYYY-MM-DD)' })
   @IsOptional()

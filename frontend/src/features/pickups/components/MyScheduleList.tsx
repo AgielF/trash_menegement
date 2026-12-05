@@ -1,12 +1,12 @@
 import type { MyScheduleDay } from '../service'
-import { formatWibDateLabel } from '@/shared/lib/date'
+import { formatWibShortDateLabel, getWibWeekdayLabel } from '@/shared/lib/date'
 
 interface MyScheduleListProps {
   days: readonly MyScheduleDay[]
   loading: boolean
 }
 
-/** "Jadwal Saya" — presentasi data yang dimuat oleh HouseListPage. */
+/** "Jadwal Saya" — presentasi data jadwal mingguan yang dimuat oleh HouseListPage. */
 export function MyScheduleList({ days, loading }: MyScheduleListProps): React.ReactElement {
   return (
     <section
@@ -14,7 +14,7 @@ export function MyScheduleList({ days, loading }: MyScheduleListProps): React.Re
       aria-label="Jadwal Saya"
     >
       <h2 className="text-sm font-bold text-neutral-900">Jadwal Saya</h2>
-      <p className="mt-0.5 text-[11px] text-neutral-500">7 hari ke depan</p>
+      <p className="mt-0.5 text-[11px] text-neutral-500">4 minggu ke depan</p>
       {loading ? (
         <p className="mt-2 text-xs text-neutral-500" aria-busy="true">
           Memuat…
@@ -23,26 +23,34 @@ export function MyScheduleList({ days, loading }: MyScheduleListProps): React.Re
         <p className="mt-2 text-xs text-neutral-500">Belum ada jadwal.</p>
       ) : (
         <ul className="mt-2 space-y-1.5">
-          {days.map((day) => (
-            <li
-              key={day.date}
-              className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs ${
-                day.isPostponed
-                  ? 'bg-neutral-100 text-neutral-500 line-through'
-                  : 'bg-neutral-50 text-neutral-800'
-              }`}
-            >
-              <span className="font-semibold">
-                📅 {formatWibDateLabel(new Date(`${day.date}T00:00:00.000Z`))} ·{' '}
-                {String(day.totalHouses)} Rumah
-              </span>
-              <span>
-                {day.isPostponed
-                  ? `Ditunda${day.reason !== null ? ` · ${day.reason}` : ''}`
-                  : 'Normal'}
-              </span>
-            </li>
-          ))}
+          {days.map((day) => {
+            const dateLabel = formatWibShortDateLabel(new Date(`${day.date}T00:00:00.000Z`))
+            const originalWeekday =
+              day.originalDate !== null
+                ? getWibWeekdayLabel(new Date(`${day.originalDate}T00:00:00.000Z`))
+                : null
+            return (
+              <li
+                key={`${day.date}|${day.originalDate ?? ''}`}
+                className={`flex flex-wrap items-center justify-between gap-1 rounded-lg px-3 py-2 text-xs ${
+                  day.isPostponed ? 'bg-amber-50 text-amber-900' : 'bg-neutral-50 text-neutral-800'
+                }`}
+              >
+                <span className="font-semibold">
+                  📅 {dateLabel}
+                  {day.isPostponed && originalWeekday !== null
+                    ? ` (Penundaan dari ${originalWeekday})`
+                    : ''}{' '}
+                  · {String(day.totalHouses)} Rumah
+                </span>
+                <span className={day.isPostponed ? 'text-amber-700' : 'text-neutral-500'}>
+                  {day.isPostponed
+                    ? `Ditunda${day.reason !== null ? ` · ${day.reason}` : ''}`
+                    : 'Normal'}
+                </span>
+              </li>
+            )
+          })}
         </ul>
       )}
     </section>

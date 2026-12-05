@@ -10,9 +10,23 @@ describe('SchedulesService', () => {
   it('updates affected pickup timestamps when creating today adjustment skips', async () => {
     const tx = {
       scheduleAdjustment: { create: jest.fn().mockResolvedValue({ id: 'adjustment-1' }) },
-      house: { findMany: jest.fn().mockResolvedValue([{ id: 'house-1' }]) },
+      house: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'house-1',
+            collectorId: 'collector-1',
+            pickupDay: today.getUTCDay(),
+            nextDueDate: today,
+          },
+        ]),
+      },
       pickupRecord: {
-        findMany: jest.fn().mockResolvedValue([{ id: 'record-1' }]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'record-1', houseId: 'house-1' }]),
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn().mockResolvedValue({ id: 'record-1' }),
+        upsert: jest.fn().mockResolvedValue({ id: 'record-1' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       pickupSkip: { upsert: jest.fn().mockResolvedValue({ id: 'skip-1' }) },

@@ -11,6 +11,7 @@ import { APP_PATHS } from '@/config/routes'
 import { SkipModal } from './components/SkipModal'
 import { MyScheduleList } from './components/MyScheduleList'
 import { useToast } from '@/shared/components/ui/toast-constants'
+import { formatWibShortDateLabel, getWibWeekdayLabel } from '@/shared/lib/date'
 
 /**
  * F6/F7/F8 — Daftar Rumah petugas:
@@ -97,10 +98,23 @@ export function HouseListPage(): React.ReactElement {
     }
   }, [today])
 
-  const todaySchedule = scheduleDays.find((day) => day.date === today) ?? null
-  // Penundaan hari ini: sumber tunggal "Jadwal Saya". (admin-adjustments tidak lagi menentukan.)
-  const isPostponed = todaySchedule?.isPostponed ?? false
-  const postponedReason = todaySchedule?.reason ?? (delayReason !== '' ? delayReason : null)
+  const postponedFromToday = scheduleDays.find((day) => day.originalDate === today) ?? null
+  const rescheduledToToday =
+    scheduleDays.find((day) => day.date === today && day.isPostponed) ?? null
+
+  // Hari ini ditunda apabila jadwal asal hari ini digeser ke tanggal lain,
+  // atau (fallback offline) daftar penundaan hari ini ada sementara scheduleDays kosong.
+  const isPostponed =
+    postponedFromToday !== null || (scheduleDays.length === 0 && adminAdjustments.length > 0)
+  const postponedReason = postponedFromToday?.reason ?? (delayReason !== '' ? delayReason : null)
+  const postponedTargetLabel =
+    postponedFromToday !== null
+      ? formatWibShortDateLabel(new Date(`${postponedFromToday.date}T00:00:00.000Z`))
+      : null
+  const rescheduledFromLabel =
+    rescheduledToToday?.originalDate !== null && rescheduledToToday?.originalDate !== undefined
+      ? getWibWeekdayLabel(new Date(`${rescheduledToToday.originalDate}T00:00:00.000Z`))
+      : null
 
   return (
     <div className="relative min-h-[calc(100dvh-3.5rem)] bg-surface">
@@ -151,11 +165,30 @@ export function HouseListPage(): React.ReactElement {
                     : 'Penundaan jadwal oleh admin'}
                 </p>
                 <p className="mt-0.5 text-[11px] text-yellow-800">
-                  {adminAdjustments.length.toString()} rumah ditunda dan tidak dihitung dalam target
-                  hari ini.
+                  {postponedTargetLabel !== null
+                    ? `Dijadwalkan ulang ke ${postponedTargetLabel}. `
+                    : ''}
+                  {adminAdjustments.length > 0
+                    ? `${adminAdjustments.length.toString()} rumah ditunda dan tidak dihitung dalam target hari ini.`
+                    : 'Rumah pada jadwal hari ini tidak dihitung dalam target hari ini.'}
                 </p>
               </div>
             </div>
+          </div>
+        ) : rescheduledToToday !== null ? (
+          <div
+            role="status"
+            className="rounded-2xl border border-brand/30 bg-brand/10 p-4 text-neutral-800 shadow-sm"
+          >
+            <p className="text-xs font-bold text-brand">
+              📅 Pengambilan pengganti hari ini
+              {rescheduledFromLabel !== null ? ` (penundaan dari ${rescheduledFromLabel})` : ''}
+            </p>
+            {rescheduledToToday.reason !== null && rescheduledToToday.reason !== '' ? (
+              <p className="mt-0.5 text-[11px] text-neutral-700">
+                Alasan penundaan: {rescheduledToToday.reason}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -164,7 +197,9 @@ export function HouseListPage(): React.ReactElement {
             role="status"
             className="mx-auto w-fit rounded-full bg-white px-4 py-1 text-xs font-medium text-neutral-700 shadow-sm"
           >
-            Offline — perubahan tersimpan lokal, menunggu sinkron
+            {pendingRecordIds.size > 0
+              ? 'Offline — perubahan tersimpan lokal, menunggu sinkron'
+              : 'Mode offline — menampilkan data lokal tersimpan'}
           </p>
         ) : null}
 

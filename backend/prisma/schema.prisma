@@ -71,6 +71,7 @@ model House {
   routeOrder    Int?      @map("route_order")
   /// Deprecated: retained for legacy imports only. Pickup billing is per sack.
   defaultFee    Int       @default(5000) @map("default_fee")
+  pickupDay     Int       @default(6) @map("pickup_day")
   nextDueDate   DateTime? @map("next_due_date") @db.Date
   intervalDays  Int       @default(7) @map("interval_days")
   importBatchId String?   @map("import_batch_id")

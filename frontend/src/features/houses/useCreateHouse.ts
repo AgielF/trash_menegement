@@ -10,6 +10,7 @@ export interface HouseFormValues {
   rt: string
   gang: string
   addressNote: string
+  pickupDay: string
   intervalDays: string
   nextDueDate: string
   areaId: string
@@ -20,6 +21,7 @@ const INITIAL_FORM: HouseFormValues = {
   rt: '',
   gang: '',
   addressNote: '',
+  pickupDay: '6',
   intervalDays: '7',
   nextDueDate: toWibDateString(getTodayWib()),
   areaId: '',
@@ -78,6 +80,7 @@ export function useCreateHouse(
                 rt: house.rt,
                 gang: house.gang,
                 addressNote: house.addressNote ?? '',
+                pickupDay: String(house.pickupDay),
                 intervalDays: String(house.intervalDays),
                 nextDueDate: house.nextDueDate?.slice(0, 10) ?? '',
                 areaId: house.areaId ?? '',
@@ -129,6 +132,7 @@ export function useCreateHouse(
         rt: form.rt.trim(),
         gang: form.gang.trim(),
         addressNote: form.addressNote.trim() || undefined,
+        pickupDay: Number(form.pickupDay),
         intervalDays,
         nextDueDate: form.nextDueDate,
         ...(form.areaId !== '' ? { areaId: form.areaId } : {}),

@@ -26,7 +26,7 @@ export function getTodayWib(): Date {
 /**
  * Label tanggal "Sabtu, 17 Okt 2026" menurut kalender WIB (dipakai header Beranda).
  */
-const WEEKDAY_LABELS: readonly string[] = [
+export const WEEKDAY_LABELS: readonly string[] = [
   'Minggu',
   'Senin',
   'Selasa',
@@ -56,6 +56,19 @@ export function formatWibDateLabel(now: Date): string {
   const day = shifted.getUTCDate()
   const month = MONTH_LABELS[shifted.getUTCMonth()] ?? ''
   return `${weekday}, ${String(day)} ${month} ${String(shifted.getUTCFullYear())}`
+}
+
+export function formatWibShortDateLabel(now: Date): string {
+  const shifted = new Date(now.getTime() + WIB_OFFSET_MS)
+  const weekday = WEEKDAY_LABELS[shifted.getUTCDay()] ?? ''
+  const day = shifted.getUTCDate()
+  const month = MONTH_LABELS[shifted.getUTCMonth()] ?? ''
+  return `${weekday}, ${String(day)} ${month}`
+}
+
+export function getWibWeekdayLabel(now: Date): string {
+  const shifted = new Date(now.getTime() + WIB_OFFSET_MS)
+  return WEEKDAY_LABELS[shifted.getUTCDay()] ?? ''
 }
 
 /** Format waktu sebagai jam-menit WIB, misalnya "14:30 WIB". */

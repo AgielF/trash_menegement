@@ -36,3 +36,16 @@ export function addDaysWib(date: Date, days: number): Date {
 export function isSameWibDate(a: Date, b: Date): boolean {
   return toWibDateString(a) === toWibDateString(b);
 }
+
+/**
+ * Cari tanggal bisnis WIB terdekat (>= fromDate) yang jatuh pada hari
+ * `weekday` (0 = Minggu, 1 = Senin, ..., 6 = Sabtu).
+ */
+export function getNextDateForWeekdayWib(
+  weekday: number,
+  fromDate: Date = getTodayWib(),
+): Date {
+  const currentDay = fromDate.getUTCDay();
+  const diff = (weekday - currentDay + 7) % 7;
+  return addDaysWib(fromDate, diff);
+}

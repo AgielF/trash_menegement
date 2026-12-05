@@ -78,31 +78,32 @@ export class SchedulesService {
         },
       });
 
-      // If original date is today, create PickupSkip for affected houses
-      if (originalDateWib.getTime() === today.getTime()) {
-        await this.createAdminSkipsForToday(
-          tx,
-          dto.scope,
-          dto.areaId,
-          adjustment.id,
-          dto.reasonCategory,
-          dto.reasonText,
-        );
-      }
+      // Terapkan penundaan ke PickupRecord & PickupSkip untuk tanggal asal -> tanggal baru
+      await this.applyAdjustmentToRecords(
+        tx,
+        dto.scope,
+        dto.areaId,
+        adjustment.id,
+        originalDateWib,
+        newDateWib,
+        dto.reasonCategory,
+        dto.reasonText,
+      );
 
       return adjustment;
     });
   }
 
-  private async createAdminSkipsForToday(
+  private async applyAdjustmentToRecords(
     tx: any,
     scope: string,
     areaId: string | undefined,
     adjustmentId: string,
+    originalDateWib: Date,
+    newDateWib: Date,
     reasonCategory: string,
     reasonText: string,
   ) {
-    // Find houses affected by the adjustment
     const houseWhere: any = { deletedAt: null, isActive: true };
     if (scope === 'area' && areaId) {
       houseWhere.areaId = areaId;
@@ -110,50 +111,119 @@ export class SchedulesService {
 
     const houses = await tx.house.findMany({
       where: houseWhere,
-      select: { id: true },
+      select: { id: true, collectorId: true, pickupDay: true, nextDueDate: true },
     });
 
     if (houses.length === 0) return;
 
     const houseIds = houses.map((h: any) => h.id);
-    const today = getTodayWib();
-    // Bandingkan sebagai string tanggal WIB 'YYYY-MM-DD', bukan objek Date UTC.
-    const todayWibString = toWibDateString(today);
-    const todayWibDate = new Date(`${todayWibString}T00:00:00.000Z`);
+    const reason = `Ditunda admin: ${reasonCategory} - ${reasonText}`;
+    const updatedAt = new Date();
 
-    // Get open pickup records for these houses for today
-    const records = await tx.pickupRecord.findMany({
+    // 1. Cari PickupRecord yang sudah ada pada tanggal asal (termasuk terbawa) dan belum diambil
+    const openRecords = await tx.pickupRecord.findMany({
       where: {
         houseId: { in: houseIds },
-        // dueDate @db.Date; cocokkan hari bisnis WIB (00:00 UTC).
-        dueDate: todayWibDate,
+        dueDate: { lte: originalDateWib },
         pickupStatus: 'belum_diambil',
       },
-      select: { id: true },
+      select: { id: true, houseId: true },
     });
 
-    // Create PickupSkip with source = admin_adjustment
-    const updatedAt = new Date();
-    for (const record of records) {
+    const handledHouseIds = new Set<string>();
+    const updatedRecordIds: string[] = [];
+
+    for (const record of openRecords) {
+      handledHouseIds.add(record.houseId);
+
+      // Buat PickupSkip untuk tanggal asal (Sabtu)
       await tx.pickupSkip.upsert({
-        where: { recordId_skipDate: { recordId: record.id, skipDate: todayWibDate } },
+        where: {
+          recordId_skipDate: { recordId: record.id, skipDate: originalDateWib },
+        },
         update: {
-          reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`,
+          reason,
           source: 'admin_adjustment',
           adjustmentId,
         },
         create: {
           recordId: record.id,
-          skipDate: todayWibDate,
-          reason: `Ditunda admin: ${reasonCategory} - ${reasonText}`,
+          skipDate: originalDateWib,
+          reason,
           source: 'admin_adjustment',
           adjustmentId,
         },
       });
+
+      // Pindahkan PickupRecord ke tanggal baru jika belum ada record pada newDateWib
+      const existingTarget = await tx.pickupRecord.findUnique({
+        where: {
+          houseId_dueDate: { houseId: record.houseId, dueDate: newDateWib },
+        },
+        select: { id: true },
+      });
+      if (!existingTarget) {
+        await tx.pickupRecord.update({
+          where: { id: record.id },
+          data: { dueDate: newDateWib, updatedAt },
+        });
+      }
+      updatedRecordIds.push(record.id);
     }
-    if (records.length > 0) {
+
+    // 2. Untuk rumah yang jadwalnya jatuh pada originalDateWib namun belum punya PickupRecord
+    //    (mis. petugas belum klik Mulai atau penundaan dibuat sebelumnya), buat PickupRecord
+    //    pada newDateWib beserta PickupSkip pada originalDateWib agar tetap muncul di hari baru.
+    const originalDay = originalDateWib.getUTCDay();
+    for (const house of houses) {
+      if (handledHouseIds.has(house.id)) continue;
+      if (house.collectorId === null) continue;
+      if (house.pickupDay !== originalDay) continue;
+      if (house.nextDueDate !== null && house.nextDueDate > originalDateWib) {
+        continue;
+      }
+
+      const targetRecord = await tx.pickupRecord.upsert({
+        where: {
+          houseId_dueDate: { houseId: house.id, dueDate: newDateWib },
+        },
+        create: {
+          houseId: house.id,
+          collectorId: house.collectorId,
+          dueDate: newDateWib,
+          pickupStatus: 'belum_diambil',
+          paymentStatus: 'belum_bayar',
+          feeAmount: 0,
+        },
+        update: {},
+      });
+
+      await tx.pickupSkip.upsert({
+        where: {
+          recordId_skipDate: {
+            recordId: targetRecord.id,
+            skipDate: originalDateWib,
+          },
+        },
+        update: {
+          reason,
+          source: 'admin_adjustment',
+          adjustmentId,
+        },
+        create: {
+          recordId: targetRecord.id,
+          skipDate: originalDateWib,
+          reason,
+          source: 'admin_adjustment',
+          adjustmentId,
+        },
+      });
+      updatedRecordIds.push(targetRecord.id);
+    }
+
+    if (updatedRecordIds.length > 0) {
       await tx.pickupRecord.updateMany({
-        where: { id: { in: records.map((record: { id: string }) => record.id) } },
+        where: { id: { in: updatedRecordIds } },
         data: { updatedAt },
       });
     }
@@ -190,7 +260,10 @@ export class SchedulesService {
           adjustmentId: id,
           record: { pickupStatus: 'belum_diambil' },
         },
-        select: { recordId: true },
+        select: {
+          recordId: true,
+          record: { select: { id: true, houseId: true, dueDate: true } },
+        },
       });
 
       // Delete related admin_adjustment skips for records that are still not picked up
@@ -200,6 +273,32 @@ export class SchedulesService {
           record: { pickupStatus: 'belum_diambil' },
         },
       });
+
+      // Kembalikan dueDate record yang sempat digeser ke newDate -> originalDate
+      for (const skip of affectedSkips) {
+        if (
+          skip.record &&
+          skip.record.dueDate &&
+          skip.record.dueDate.getTime() === adjustment.newDate.getTime()
+        ) {
+          const existingOrig = await tx.pickupRecord.findUnique({
+            where: {
+              houseId_dueDate: {
+                houseId: skip.record.houseId,
+                dueDate: adjustment.originalDate,
+              },
+            },
+            select: { id: true },
+          });
+          if (!existingOrig) {
+            await tx.pickupRecord.update({
+              where: { id: skip.record.id },
+              data: { dueDate: adjustment.originalDate },
+            });
+          }
+        }
+      }
+
       const recordIds = [...new Set(affectedSkips.map((skip) => skip.recordId))];
       if (recordIds.length > 0) {
         await tx.pickupRecord.updateMany({

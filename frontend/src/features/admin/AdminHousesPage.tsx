@@ -5,7 +5,7 @@ import { Dialog } from '@/shared/components/ui/Dialog'
 import { CurvedHeader } from '@/shared/components/ui/CurvedHeader'
 import { fetchAdminHouses, fetchAreas, type AdminHouse, type Area } from './api'
 import { useNavigate } from 'react-router-dom'
-import { formatWibDateLabel } from '@/shared/lib/date'
+import { formatWibDateLabel, WEEKDAY_LABELS } from '@/shared/lib/date'
 import { deleteHouse } from '@/features/houses/api'
 import { APP_PATHS } from '@/config/routes'
 
@@ -185,7 +185,9 @@ export function AdminHousesPage(): React.ReactElement {
                         </td>
                         <td className="px-4 py-3 text-neutral-700">
                           <span className="block">{formatDate(house.nextDueDate)}</span>
-                          <span className="text-neutral-500">Setiap {house.intervalDays} hari</span>
+                          <span className="text-neutral-500">
+                            Setiap {WEEKDAY_LABELS[house.pickupDay] ?? 'Sabtu'}
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -265,7 +267,10 @@ export function AdminHousesPage(): React.ReactElement {
                   </div>
                   <p className="mt-2 text-sm text-neutral-600">{formatCollectors(house)}</p>
                   <p className="text-sm text-neutral-700">Rp 5.000 / karung</p>
-                  <p className="text-sm text-neutral-700">{formatDate(house.nextDueDate)}</p>
+                  <p className="text-sm text-neutral-700">
+                    {formatDate(house.nextDueDate)} · Setiap{' '}
+                    {WEEKDAY_LABELS[house.pickupDay] ?? 'Sabtu'}
+                  </p>
                   <span
                     className={`inline-flex mt-2 rounded-full px-3 py-1 font-bold ${
                       houseActive(house)

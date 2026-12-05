@@ -7,7 +7,7 @@ describe('PickupsService', () => {
   let prisma: {
     $transaction: jest.Mock;
     pickupRecord: { findUnique: jest.Mock; update: jest.Mock };
-    house: { findUnique: jest.Mock; updateMany: jest.Mock };
+    house: { findUnique: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
     pickupSkip: { upsert: jest.Mock };
   };
 
@@ -15,7 +15,7 @@ describe('PickupsService', () => {
     prisma = {
       $transaction: jest.fn(),
       pickupRecord: { findUnique: jest.fn(), update: jest.fn() },
-      house: { findUnique: jest.fn(), updateMany: jest.fn() },
+      house: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
       pickupSkip: { upsert: jest.fn() },
     };
     prisma.$transaction.mockImplementation(
@@ -33,14 +33,20 @@ describe('PickupsService', () => {
   });
 
   it('auto-assigns the house and records a pickup in one transaction', async () => {
+    const prevNextDueDate = new Date('2026-12-05T00:00:00.000Z');
     prisma.pickupRecord.findUnique.mockResolvedValue({
       id: 'record-1',
       houseId: 'house-1',
+      dueDate: new Date('2026-12-07T00:00:00.000Z'),
       pickupStatus: 'belum_diambil',
       collectorId: 'collector-1',
     });
     prisma.house.findUnique
-      .mockResolvedValueOnce({ id: 'house-1', collectorId: null })
+      .mockResolvedValueOnce({
+        id: 'house-1',
+        collectorId: null,
+        nextDueDate: prevNextDueDate,
+      })
       .mockResolvedValueOnce({ collectorId: 'collector-1' });
 
     await service.recordPickup('record-1', 'collector-1', { sacksCount: 2 });
@@ -61,6 +67,10 @@ describe('PickupsService', () => {
         }),
       }),
     );
+    expect(prisma.house.update).toHaveBeenCalledWith({
+      where: { id: 'house-1' },
+      data: { nextDueDate: new Date('2026-12-12T00:00:00.000Z') },
+    });
   });
 
   it('auto-assigns the house and upserts a skip in one transaction', async () => {

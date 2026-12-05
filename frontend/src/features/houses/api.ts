@@ -12,6 +12,7 @@ export interface CreateHouseBody {
   rt: string
   gang: string
   addressNote?: string
+  pickupDay: number
   intervalDays: number
   nextDueDate: string
   areaId?: string

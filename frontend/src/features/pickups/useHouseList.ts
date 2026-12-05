@@ -29,11 +29,18 @@ export interface UseHouseListResult {
 
 const EMPTY_ROWS: readonly PickupRow[] = []
 
+function isNetworkOfflineError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
+  return error instanceof ApiError && error.status === null
+}
+
 export function useHouseList(): UseHouseListResult {
   const [adminAdjustments, setAdminAdjustments] = useState<TodayPickup[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
-  const [offline, setOffline] = useState(false)
+  const [offline, setOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  )
 
   // Local-First reaktif: daftar rumah langsung dari Dexie `db.pickups`.
   const rows = useLiveQuery(() => listTodayFromDb(), [], undefined) ?? EMPTY_ROWS
@@ -59,13 +66,31 @@ export function useHouseList(): UseHouseListResult {
         if (adjustmentFetchSucceeded) setAdminAdjustments([...(adminAdj ?? [])])
         setOffline(false)
       } catch (error) {
-        if (!cancelled.value) setOffline(!(error instanceof ApiError && error.status !== null))
+        if (!cancelled.value) {
+          if (isNetworkOfflineError(error)) {
+            setOffline(true)
+          } else {
+            console.warn('[pickups] gagal memuat daftar rumah:', error)
+          }
+        }
       }
       if (cancelled.value) return
       setLoading(false)
     })()
+
+    function handleOnline(): void {
+      void refresh()
+    }
+    function handleOffline(): void {
+      setOffline(true)
+    }
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+
     return () => {
       cancelled.value = true
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
     }
   }, [])
 
@@ -73,12 +98,23 @@ export function useHouseList(): UseHouseListResult {
     // tidak runPull di sini (cegah banjir 429); pull di App.tsx / tombol Sinkronkan.
     try {
       const remote = await fetchToday()
-      const adminAdj = await fetchAdminAdjustments()
+      let adminAdj: readonly TodayPickup[] | undefined
+      let adjustmentFetchSucceeded = false
+      try {
+        adminAdj = await fetchAdminAdjustments()
+        adjustmentFetchSucceeded = true
+      } catch (caught: unknown) {
+        console.warn('[pickups] gagal memuat penundaan terbaru:', caught)
+      }
       await cacheTodayRows(remote, adminAdj)
-      setAdminAdjustments([...adminAdj])
+      if (adjustmentFetchSucceeded) setAdminAdjustments([...(adminAdj ?? [])])
       setOffline(false)
     } catch (caught: unknown) {
-      if (!(caught instanceof ApiError && caught.status !== null)) setOffline(true)
+      if (isNetworkOfflineError(caught)) {
+        setOffline(true)
+      } else {
+        console.warn('[pickups] gagal menyegarkan daftar rumah:', caught)
+      }
     }
   }
 

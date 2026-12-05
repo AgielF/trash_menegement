@@ -3,6 +3,7 @@ import type { Area } from '@/features/admin/api'
 import type { HouseFormValues } from '../useCreateHouse'
 import { FormField } from '@/shared/components/ui/FormField'
 import { SelectField } from '@/shared/components/ui/SelectField'
+import { WEEKDAY_LABELS } from '@/shared/lib/date'
 
 export interface HouseFormFieldsProps {
   form: HouseFormValues
@@ -84,6 +85,21 @@ export function HouseFormFields({
           update('addressNote', value)
         }}
       />
+      <SelectField
+        label="Hari Pengambilan"
+        name="pickupDay"
+        value={form.pickupDay}
+        required
+        onChange={(value) => {
+          update('pickupDay', value)
+        }}
+      >
+        {WEEKDAY_LABELS.map((dayLabel, index) => (
+          <option key={index} value={String(index)}>
+            {dayLabel}
+          </option>
+        ))}
+      </SelectField>
       <FormField
         label="Interval (hari)"
         name="intervalDays"
