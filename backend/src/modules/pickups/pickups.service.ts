@@ -297,76 +297,80 @@ export class PickupsService {
         : {};
 
     const validatedBagWhere = {
-      OR: [
-        { validationStatus: 'diterima' },
-        { validationStatus: 'legacy' },
-      ],
+      OR: [{ validationStatus: 'diterima' }, { validationStatus: 'legacy' }],
     };
-    const [collectedToday, pending, bags, money, paymentRows, menungguValidasi, ditolak] =
-      await Promise.all([
-        this.prisma.pickupRecord.count({
-          where: {
-            collectorId,
-            pickupStatus: 'sudah_diambil',
-            pickedAt: { gte: start, lt: end },
+    const [
+      collectedToday,
+      pending,
+      bags,
+      money,
+      paymentRows,
+      menungguValidasi,
+      ditolak,
+    ] = await Promise.all([
+      this.prisma.pickupRecord.count({
+        where: {
+          collectorId,
+          pickupStatus: 'sudah_diambil',
+          pickedAt: { gte: start, lt: end },
+        },
+      }),
+      // Exclude records that have admin_adjustment skip or active ScheduleAdjustment for today
+      this.prisma.pickupRecord.count({
+        where: {
+          collectorId,
+          pickupStatus: 'belum_diambil',
+          ...postponedFilter,
+          skips: { none: { skipDate: today, source: 'admin_adjustment' } },
+        },
+      }),
+      this.prisma.pickupRecord.aggregate({
+        _sum: { bagsCount: true },
+        where: {
+          collectorId,
+          pickupStatus: 'sudah_diambil',
+          pickedAt: { gte: start, lt: end },
+          // Hanya karung yang sudah divalidasi admin / legacy.
+          ...validatedBagWhere,
+        },
+      }),
+      this.prisma.payment.aggregate({
+        _sum: { amount: true },
+        where: {
+          ...activePaymentWhere,
+          record: {
+            OR: [
+              { validationStatus: 'diterima' },
+              { validationStatus: 'legacy' },
+              { validationStatus: null },
+            ],
           },
-        }),
-        // Exclude records that have admin_adjustment skip or active ScheduleAdjustment for today
-        this.prisma.pickupRecord.count({
-          where: {
-            collectorId,
-            pickupStatus: 'belum_diambil',
-            ...postponedFilter,
-            skips: { none: { skipDate: today, source: 'admin_adjustment' } },
-          },
-        }),
-        this.prisma.pickupRecord.aggregate({
-          _sum: { bagsCount: true },
-          where: {
-            collectorId,
-            pickupStatus: 'sudah_diambil',
-            pickedAt: { gte: start, lt: end },
-            // Hanya karung yang sudah divalidasi admin / legacy.
-            ...validatedBagWhere,
-          },
-        }),
-        this.prisma.payment.aggregate({
-          _sum: { amount: true },
-          where: {
-            ...activePaymentWhere,
-            record: {
-              OR: [
-                { validationStatus: 'diterima' },
-                { validationStatus: 'legacy' },
-                { validationStatus: null },
-              ],
+        },
+      }),
+      this.prisma.payment.findMany({
+        where: activePaymentWhere,
+        orderBy: { paidAt: 'desc' },
+        select: {
+          id: true,
+          amount: true,
+          method: true,
+          paidAt: true,
+          receiver: { select: { id: true, fullName: true } },
+          record: {
+            select: {
+              house: { select: { id: true, ownerName: true } },
             },
           },
-        }),
-        this.prisma.payment.findMany({
-          where: activePaymentWhere,
-          orderBy: { paidAt: 'desc' },
-          select: {
-            id: true,
-            amount: true,
-            method: true,
-            paidAt: true,
-            receiver: { select: { id: true, fullName: true } },
-            record: {
-              select: {
-                house: { select: { id: true, ownerName: true } },
-              },
-            },
-          },
-        }),
-        // Tambahan stats.
-        this.prisma.pickupRecord.count({
-          where: { collectorId, validationStatus: 'menunggu_validasi' },
-        }),
-        this.prisma.pickupRecord.count({
-          where: { collectorId, validationStatus: 'ditolak' },
-        }),
-      ]);
+        },
+      }),
+      // Tambahan stats.
+      this.prisma.pickupRecord.count({
+        where: { collectorId, validationStatus: 'menunggu_validasi' },
+      }),
+      this.prisma.pickupRecord.count({
+        where: { collectorId, validationStatus: 'ditolak' },
+      }),
+    ]);
 
     const totalCollected = collectedToday;
     const denominator = totalCollected + pending;
@@ -659,10 +663,6 @@ export class PickupsService {
     if (submission.submittedBy !== user.id) {
       throw new ForbiddenException('Submission ini bukan milik petugas Anda');
     }
-    // Cek status harus menunggu_foto.
-    if (submission.status !== 'menunggu_foto') {
-      throw new BadRequestException('Status submission bukan menunggu_foto');
-    }
     // Cek magic bytes: JPEG FF D8 FF atau PNG 89 50 4E 47.
     const buf = file.buffer;
     const isJpeg =
@@ -681,6 +681,24 @@ export class PickupsService {
     const mime = isJpeg ? 'image/jpeg' : 'image/png';
     // Hitung ulang SHA-256 dan cocokkan dengan photoSha256 metadata.
     const sha256 = createHash('sha256').update(buf).digest('hex');
+    // Respons sukses yang hilang tidak boleh membuat retry identik gagal.
+    if (
+      submission.status === 'menunggu_validasi' &&
+      submission.photoSha256 === sha256
+    ) {
+      await this.prisma.pickupRecord.update({
+        where: { id: submission.recordId },
+        data: {
+          validationStatus: 'menunggu_validasi',
+          currentSubmissionId: submission.id,
+        },
+      });
+      return submission;
+    }
+    // Cek status harus menunggu_foto untuk upload baru.
+    if (submission.status !== 'menunggu_foto') {
+      throw new BadRequestException('Status submission bukan menunggu_foto');
+    }
     if (submission.photoSha256 !== null && submission.photoSha256 !== sha256) {
       throw new BadRequestException('Hash foto tidak cocok dengan photoSha256');
     }
@@ -695,6 +713,13 @@ export class PickupsService {
         photoSha256: sha256,
         photoUploadedAt: new Date(),
         status: 'menunggu_validasi',
+      },
+    });
+    await this.prisma.pickupRecord.update({
+      where: { id: submission.recordId },
+      data: {
+        validationStatus: 'menunggu_validasi',
+        currentSubmissionId: submission.id,
       },
     });
     return updated;

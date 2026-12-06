@@ -1,7 +1,9 @@
+import { useEffect, useRef, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { deriveDisplayStatus, STATUS_PRESENTATION, type CardStatusInput } from '@/config/status'
 import { formatWibDateLabel, formatWibTime } from '@/shared/lib/date'
 import { PICKUP_FEE_PER_SACK } from './service'
+import { processImage, type ProcessedImage } from './imageProcessor'
 
 interface CardData extends CardStatusInput {
   id: string
@@ -11,6 +13,9 @@ interface CardData extends CardStatusInput {
   pendingSync?: boolean
   routeOrder?: number | null
   skipInfo?: { reason: string; createdAt?: string }
+  validationStatus?: string | null
+  rejectReason?: string | null
+  declaredBags?: number
   /** Jadwal (dueDate) kurang dari hari ini & belum diambil → tunggakan. */
   isOverdue?: boolean
 }
@@ -22,7 +27,8 @@ export interface HouseCardProps {
   /** Ubah jumlah karung; parent menjamin nilai integer ≥ 0. */
   onSacksChange: (houseId: string, count: number) => void
   /** F7 — simpan pengambilan langsung dari kartu. */
-  onSavePickup: (houseId: string, jumlahKarung: number) => void
+  onSavePickup: (houseId: string, jumlahKarung: number, photo: ProcessedImage) => void
+  watermarkText: string
   /** F8 — buka dialog skip. */
   onSkip: (houseId: string) => void
 }
@@ -43,14 +49,56 @@ export function HouseCard({
   onSacksChange,
   onSavePickup,
   onSkip,
+  watermarkText,
 }: HouseCardProps): React.ReactElement {
   const status = deriveDisplayStatus(house)
   const presentation = STATUS_PRESENTATION[status]
-  const showPickupForm = status === 'belum_diambil'
+  const isPendingValidation =
+    house.validationStatus === 'menunggu_foto' || house.validationStatus === 'menunggu_validasi'
+  const isRejected = house.validationStatus === 'ditolak'
+  const [resubmitting, setResubmitting] = useState(false)
+  const showPickupForm =
+    (status === 'belum_diambil' && !isPendingValidation && !isRejected) ||
+    (isRejected && resubmitting)
+  const showSkipAction = status === 'belum_diambil' && !isPendingValidation && !isRejected
   const totalAmount = sacksCount * PICKUP_FEE_PER_SACK
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [processedPhoto, setProcessedPhoto] = useState<{
+    image: ProcessedImage
+    previewUrl: string
+  } | null>(null)
+  const [processingPhoto, setProcessingPhoto] = useState(false)
+  const [photoError, setPhotoError] = useState<string | null>(null)
+
+  useEffect(
+    () => () => {
+      if (processedPhoto !== null) URL.revokeObjectURL(processedPhoto.previewUrl)
+    },
+    [processedPhoto],
+  )
+
+  async function handlePhotoChange(event: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (file === undefined) return
+    setProcessedPhoto(null)
+    setPhotoError(null)
+    setProcessingPhoto(true)
+    try {
+      const image = await processImage(file, watermarkText)
+      const previewUrl = URL.createObjectURL(new Blob([image.buffer], { type: image.mime }))
+      setProcessedPhoto({ image, previewUrl })
+    } catch (error: unknown) {
+      setPhotoError(error instanceof Error ? error.message : 'Foto gagal diproses.')
+    } finally {
+      setProcessingPhoto(false)
+    }
+  }
 
   return (
-    <article className={`rounded-2xl px-4 py-3 shadow-sm ${presentation.className}`}>
+    <article
+      className={`rounded-2xl px-4 py-3 shadow-sm ${isPendingValidation ? 'bg-amber-50' : isRejected ? 'bg-red-50' : presentation.className}`}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -76,7 +124,15 @@ export function HouseCard({
               Tunggakan
             </span>
           ) : null}
-          {status === 'skip' ? (
+          {isPendingValidation ? (
+            <p role="status" className="text-xs font-bold text-amber-800">
+              ⏳ Menunggu Validasi Admin
+            </p>
+          ) : isRejected ? (
+            <p role="status" className="max-w-48 text-xs font-bold text-red-800">
+              ❌ Ditolak: {house.rejectReason?.trim() ?? 'Alasan tidak tersedia'}
+            </p>
+          ) : status === 'skip' ? (
             <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
               Di-skip
             </span>
@@ -106,15 +162,73 @@ export function HouseCard({
         </div>
       ) : null}
 
+      {isRejected && !resubmitting ? (
+        <button
+          type="button"
+          onClick={() => {
+            onSacksChange(house.id, house.declaredBags ?? sacksCount)
+            setProcessedPhoto(null)
+            setResubmitting(true)
+          }}
+          className="mt-3 min-h-11 rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 focus-visible:ring-2 focus-visible:ring-action"
+        >
+          Hitung Ulang &amp; Foto Ulang
+        </button>
+      ) : null}
+
+      {isRejected && resubmitting ? (
+        <button
+          type="button"
+          onClick={() => {
+            setResubmitting(false)
+          }}
+          className="mt-3 rounded-md px-3 py-2 text-sm font-semibold text-neutral-700 underline focus-visible:ring-2 focus-visible:ring-action"
+        >
+          Batalkan foto ulang
+        </button>
+      ) : null}
+
       {showPickupForm ? (
         <div className="mt-3 pt-3">
           <p className="text-xs font-semibold text-neutral-700">
             Tarif: {formatRupiah(PICKUP_FEE_PER_SACK)} / karung
           </p>
 
+          <div className="mt-3 space-y-2">
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              aria-label="Pilih foto karung"
+              className="sr-only"
+              onChange={(event) => void handlePhotoChange(event)}
+            />
+            <button
+              type="button"
+              disabled={processingPhoto}
+              onClick={() => fileInput.current?.click()}
+              className="min-h-11 rounded-md border border-brand px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/5 focus-visible:ring-2 focus-visible:ring-action disabled:opacity-50"
+            >
+              {processingPhoto ? 'Memproses foto…' : 'Ambil Foto'}
+            </button>
+            {processedPhoto !== null ? (
+              <img
+                src={processedPhoto.previewUrl}
+                alt="Pratinjau foto karung yang sudah diproses"
+                className="max-h-48 rounded-lg object-contain"
+              />
+            ) : null}
+            {photoError !== null ? (
+              <p role="alert" className="text-xs font-medium text-red-700">
+                {photoError}
+              </p>
+            ) : null}
+          </div>
+
           <div className="mt-4 flex flex-col gap-4 border-t border-gray-300 pt-4 md:flex-row md:items-end md:justify-between">
             <p aria-live="polite" className="text-sm font-semibold text-gray-800">
-              Total: {formatRupiah(totalAmount)}
+              Estimasi: {formatRupiah(totalAmount)}
             </p>
 
             <div className="flex flex-col items-end gap-2">
@@ -158,23 +272,27 @@ export function HouseCard({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={sacksCount <= 0}
+                  disabled={sacksCount <= 0 || processedPhoto === null || processingPhoto}
                   onClick={() => {
-                    onSavePickup(house.id, sacksCount)
+                    if (processedPhoto !== null) {
+                      onSavePickup(house.id, sacksCount, processedPhoto.image)
+                    }
                   }}
                   className="rounded-md bg-green-500 px-4 py-2 text-sm font-semibold text-white hover:bg-green-600 focus-visible:ring-2 focus-visible:ring-action disabled:opacity-50"
                 >
                   Simpan Pengambilan
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSkip(house.id)
-                  }}
-                  className="rounded-md bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-300 focus-visible:ring-2 focus-visible:ring-action"
-                >
-                  Skip
-                </button>
+                {showSkipAction ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSkip(house.id)
+                    }}
+                    className="rounded-md bg-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-300 focus-visible:ring-2 focus-visible:ring-action"
+                  >
+                    Skip
+                  </button>
+                ) : null}
               </div>
             </div>
           </div>

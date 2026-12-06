@@ -7,6 +7,7 @@ import {
   refreshPendingCount,
   runPull,
   runPush,
+  runUploadWorker,
   useSyncStore,
 } from '@/features/sync/service'
 import {
@@ -104,6 +105,7 @@ export function useBeranda(): {
     setSyncing(true)
     try {
       await runPush()
+      await runUploadWorker()
       // Snapshot lokal bisa memuat ID basi setelah re-seed DB; jangan gagalkan
       // seluruh sinkronisasi. Outbox bersih (flushOne) + Pull menyelaraskan.
       try {

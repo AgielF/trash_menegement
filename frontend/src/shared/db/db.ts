@@ -32,6 +32,16 @@ export interface SkipRow {
   createdAt?: string
 }
 
+export interface PickupSubmissionSummary {
+  id: string
+  attemptNo: number
+  declaredBags: number
+  status: 'menunggu_foto' | 'menunggu_validasi' | 'diterima' | 'ditolak'
+  rejectReason: string | null
+  photoSha256?: string | null
+  clientCapturedAt?: string | null
+}
+
 export interface PickupRow {
   id: string
   houseId: string
@@ -42,6 +52,9 @@ export interface PickupRow {
   bagsCount: number | null
   feeAmount: number
   paymentStatus: 'belum_bayar' | 'sebagian' | 'lunas'
+  validationStatus?: string | null
+  currentSubmissionId?: string | null
+  currentSubmission?: PickupSubmissionSummary | null
   house: {
     id: string
     ownerName: string
@@ -74,6 +87,24 @@ export interface SessionRow {
   finishedAt: string | null
 }
 
+/** Submission pengambilan beserta foto lokal yang menunggu unggahan. */
+export interface SubmissionRow {
+  id: string
+  recordId: string
+  status: 'menunggu_unggah' | 'menunggu_foto' | 'menunggu_validasi' | 'diterima' | 'ditolak'
+  attemptNo: number
+  declaredBags: number
+  clientCapturedAt: string | null
+  photoSha256: string | null
+  rejectReason?: string | null
+  photoBuffer?: ArrayBuffer
+  metadataSynced?: boolean
+  mime?: 'image/jpeg' | 'image/png'
+  width?: number
+  height?: number
+  createdAt?: number
+}
+
 /** Antrian panggilan REST yang belum terkirim (offline-first). */
 export interface OutboxItem {
   /** UUID klien; idempotensi permintaan yang bisa ulang (skip = upsert server). */
@@ -81,6 +112,7 @@ export interface OutboxItem {
   method: 'POST' | 'PATCH'
   url: string
   body?: unknown
+  type: 'metadata' | 'photo'
   createdAt: number
   attempts: number
   status: 'pending' | 'sending' | 'failed'
@@ -98,6 +130,7 @@ class BersihkuDB extends Dexie {
   payments!: EntityTable<PaymentRow, 'id'>
   sessions!: EntityTable<SessionRow, 'sessionDate'>
   outbox!: EntityTable<OutboxItem, 'clientRef'>
+  submissions!: EntityTable<SubmissionRow, 'id'>
   meta!: EntityTable<MetaRow, 'key'>
 
   constructor() {
@@ -109,6 +142,15 @@ class BersihkuDB extends Dexie {
       sessions: '[collectorId+sessionDate]',
       outbox: 'clientRef, status, createdAt',
       meta: 'key',
+    })
+    this.version(2).stores({
+      houses: 'id, collectorId, nextDueDate, isActive',
+      pickups: 'id, houseId, dueDate, [houseId+dueDate]',
+      payments: 'id, recordId, paidAt',
+      sessions: '[collectorId+sessionDate]',
+      outbox: 'clientRef, status, createdAt',
+      meta: 'key',
+      submissions: 'id, recordId, status, attemptNo, photoSha256',
     })
   }
 }

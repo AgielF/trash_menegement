@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PickupsService } from './pickups.service';
@@ -8,6 +9,7 @@ describe('PickupsService', () => {
   let prisma: {
     $transaction: jest.Mock;
     pickupRecord: { findUnique: jest.Mock; update: jest.Mock };
+    pickupSubmission: { findUnique: jest.Mock; update: jest.Mock };
     house: { findUnique: jest.Mock; updateMany: jest.Mock; update: jest.Mock };
     pickupSkip: { upsert: jest.Mock };
   };
@@ -16,6 +18,7 @@ describe('PickupsService', () => {
     prisma = {
       $transaction: jest.fn(),
       pickupRecord: { findUnique: jest.fn(), update: jest.fn() },
+      pickupSubmission: { findUnique: jest.fn(), update: jest.fn() },
       house: {
         findUnique: jest.fn(),
         updateMany: jest.fn(),
@@ -30,7 +33,15 @@ describe('PickupsService', () => {
       providers: [
         PickupsService,
         { provide: PrismaService, useValue: prisma },
-        { provide: STORAGE_SERVICE, useValue: { put: jest.fn(), getStream: jest.fn(), exists: jest.fn(), delete: jest.fn() } },
+        {
+          provide: STORAGE_SERVICE,
+          useValue: {
+            put: jest.fn(),
+            getStream: jest.fn(),
+            exists: jest.fn(),
+            delete: jest.fn(),
+          },
+        },
       ],
     }).compile();
 
@@ -39,6 +50,32 @@ describe('PickupsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it('returns success for an identical photo upload already awaiting validation', async () => {
+    const buffer = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const photoSha256 = createHash('sha256').update(buffer).digest('hex');
+    const submission = {
+      id: 'submission-1',
+      recordId: 'record-1',
+      submittedBy: 'collector-1',
+      status: 'menunggu_validasi',
+      photoSha256,
+    };
+    prisma.pickupSubmission.findUnique.mockResolvedValue(submission);
+
+    const result = await service.uploadSubmissionPhoto(
+      'submission-1',
+      { buffer } as Express.Multer.File,
+      {
+        id: 'collector-1',
+        email: 'collector@example.test',
+        roles: ['collector'],
+      },
+    );
+
+    expect(result).toBe(submission);
+    expect(prisma.pickupSubmission.update).not.toHaveBeenCalled();
   });
 
   it('auto-assigns the house and records a pickup in one transaction', async () => {

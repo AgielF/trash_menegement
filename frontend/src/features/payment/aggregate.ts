@@ -46,6 +46,7 @@ export function summarizeKasbon(
   }
   const byHouse = new Map<string, KasbonHouse>()
   for (const record of records) {
+    if (record.validationStatus !== 'diterima' && record.validationStatus !== 'legacy') continue
     if (record.pickupStatus !== 'sudah_diambil') continue
     // Defensive: tolak record tanpa rumah valid / nama pemilik kosong.
     if (!hasValidHouse(record)) continue
@@ -91,7 +92,15 @@ export function mergeOutstanding(
   local: readonly OutstandingRow[],
 ): OutstandingRow[] {
   const byId = new Map<string, OutstandingRow>()
-  for (const row of remote) byId.set(row.id, row)
-  for (const row of local) byId.set(row.id, row) // lokal menang
+  for (const row of remote) {
+    if (row.validationStatus === 'diterima' || row.validationStatus === 'legacy') {
+      byId.set(row.id, row)
+    }
+  }
+  for (const row of local) {
+    if (row.validationStatus === 'diterima' || row.validationStatus === 'legacy') {
+      byId.set(row.id, row) // lokal menang
+    }
+  }
   return [...byId.values()]
 }

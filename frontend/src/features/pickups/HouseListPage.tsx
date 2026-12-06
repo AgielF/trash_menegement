@@ -11,7 +11,15 @@ import { APP_PATHS } from '@/config/routes'
 import { SkipModal } from './components/SkipModal'
 import { MyScheduleList } from './components/MyScheduleList'
 import { useToast } from '@/shared/components/ui/toast-constants'
-import { formatWibShortDateLabel, getWibWeekdayLabel } from '@/shared/lib/date'
+import { runUploadWorker } from '@/features/sync/service'
+import {
+  formatWibDateLabel,
+  formatWibShortDateLabel,
+  formatWibTime,
+  getWibWeekdayLabel,
+  nowWib,
+} from '@/shared/lib/date'
+import type { ProcessedImage } from './imageProcessor'
 
 /**
  * F6/F7/F8 — Daftar Rumah petugas:
@@ -38,7 +46,7 @@ export function HouseListPage(): React.ReactElement {
     loading,
     offline,
     refresh,
-    recordPickup,
+    savePickupWithSubmission,
     skipPickup,
   } = useHouseList()
   const [scheduleDays, setScheduleDays] = useState<readonly MyScheduleDay[]>([])
@@ -60,19 +68,22 @@ export function HouseListPage(): React.ReactElement {
     setSkipRecord(row)
   }
 
-  async function handleSavePickup(houseId: string, passedCount: number): Promise<void> {
+  async function handleSavePickup(
+    houseId: string,
+    passedCount: number,
+    photo: ProcessedImage,
+  ): Promise<void> {
     const row = filtered.find((r) => r.id === houseId)
     if (row === undefined) return
     // Pakai nilai stepper terbaru dari state, bukan default 0.
     const jumlahKarung = sacksCount[houseId] ?? passedCount
     if (!Number.isSafeInteger(jumlahKarung) || jumlahKarung <= 0) return
-    // eslint-disable-next-line no-console
-    console.log('Menyimpan pickup:', { houseId, bagsCount: jumlahKarung })
     try {
-      await recordPickup(row, jumlahKarung)
+      await savePickupWithSubmission(row, jumlahKarung, photo)
+      void runUploadWorker()
       setSacksCount((prev) => ({ ...prev, [houseId]: 0 }))
       await refresh()
-      showToast(`Pengambilan ${jumlahKarung.toString()} karung tercatat.`, 'success')
+      showToast('Pengambilan menunggu validasi admin.', 'success')
     } catch (caught: unknown) {
       showToast(caught instanceof Error ? caught.message : 'Gagal menyimpan.', 'error')
     }
@@ -127,6 +138,7 @@ export function HouseListPage(): React.ReactElement {
     rescheduledToToday?.originalDate !== null && rescheduledToToday?.originalDate !== undefined
       ? getWibWeekdayLabel(new Date(`${rescheduledToToday.originalDate}T00:00:00.000Z`))
       : null
+  const watermarkTime = nowWib()
 
   return (
     <div className="relative min-h-[calc(100dvh-3.5rem)] bg-surface">
@@ -248,6 +260,9 @@ export function HouseListPage(): React.ReactElement {
                     gang: row.house.gang,
                     pickupStatus: row.pickupStatus,
                     paymentStatus: row.paymentStatus,
+                    validationStatus: row.validationStatus,
+                    rejectReason: row.currentSubmission?.rejectReason,
+                    declaredBags: row.currentSubmission?.declaredBags,
                     skippedToday,
                     skipInfo:
                       todaySkip !== undefined
@@ -261,10 +276,11 @@ export function HouseListPage(): React.ReactElement {
                       row.dueDate.slice(0, 10) < today &&
                       row.dueDate.slice(0, 10) <= today,
                   }}
+                  watermarkText={`${formatWibDateLabel(watermarkTime)} ${formatWibTime(watermarkTime)}\n${user?.fullName ?? 'Petugas'}\nRT ${row.house.rt} · ${row.house.ownerName}`}
                   sacksCount={sacksCount[row.id] ?? 0}
                   onSacksChange={setSacksForHouse}
-                  onSavePickup={(houseId, jumlahKarung) => {
-                    void handleSavePickup(houseId, jumlahKarung)
+                  onSavePickup={(houseId, jumlahKarung, photo) => {
+                    void handleSavePickup(houseId, jumlahKarung, photo)
                   }}
                   onSkip={openSkipDialog}
                 />

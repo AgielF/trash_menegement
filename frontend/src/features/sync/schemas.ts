@@ -31,6 +31,16 @@ export const syncSkipSchema = z.object({
   createdAt: z.string().optional(),
 })
 
+export const syncSubmissionSchema = z.object({
+  id: z.string().min(1),
+  attemptNo: z.number().int().min(1),
+  declaredBags: z.number().int().min(0),
+  status: z.enum(['menunggu_foto', 'menunggu_validasi', 'diterima', 'ditolak']),
+  rejectReason: z.string().nullable(),
+  photoSha256: z.string().nullable().optional(),
+  clientCapturedAt: z.string().nullable().optional(),
+})
+
 export const syncPickupSchema = z.object({
   id: z.string().min(1),
   houseId: z.string().min(1),
@@ -41,6 +51,9 @@ export const syncPickupSchema = z.object({
   bagsCount: z.number().int().min(0).nullable(),
   feeAmount: z.number().int().min(0),
   paymentStatus: z.enum(['belum_bayar', 'sebagian', 'lunas']),
+  validationStatus: z.string().nullable().optional(),
+  currentSubmissionId: z.string().nullable().optional(),
+  currentSubmission: syncSubmissionSchema.nullable().optional(),
   house: z
     .object({
       id: z.string().min(1),
@@ -73,6 +86,11 @@ export const pushResponseSchema = z.object({
   pickupConflicts: z.array(z.string()),
   paymentSynced: z.number().int().nonnegative(),
   paymentConflicts: z.array(z.string()),
+})
+
+export const submissionPhotoResponseSchema = z.object({
+  id: z.string().min(1),
+  status: z.literal('menunggu_validasi'),
 })
 
 export type SyncHouse = z.infer<typeof syncHouseSchema>

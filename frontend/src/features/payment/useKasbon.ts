@@ -119,6 +119,7 @@ export function useKasbon(houseId: string): {
       }
       const out: OutstandingRow[] = []
       for (const record of records) {
+        if (record.validationStatus !== 'diterima' && record.validationStatus !== 'legacy') continue
         if (record.pickupStatus !== 'sudah_diambil') continue
         // Hanya tampilkan kasbon jika jumlah karung > 0.
         if ((record.bagsCount ?? 0) <= 0) continue
@@ -138,6 +139,7 @@ export function useKasbon(houseId: string): {
           paid,
           sisa,
           paymentStatus: paid >= feeAmount ? 'lunas' : paid > 0 ? 'sebagian' : 'belum_bayar',
+          validationStatus: record.validationStatus,
           fromLocal: true,
         })
       }

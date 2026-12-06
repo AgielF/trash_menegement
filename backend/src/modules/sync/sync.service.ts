@@ -246,22 +246,18 @@ export class SyncService {
 
     for (const [index, item] of items.entries()) {
       const id = String(item.id ?? `index-${index}`);
-      // SEMENTARA (debug): lihat payload persis saat sinkronisasi pickup.
-      console.log(`[syncPickups] id=${id} payload=${JSON.stringify(item)}`);
       try {
         const server = await this.prisma.pickupRecord.findUnique({
           where: { id },
         });
-        // Kebenaran dari jumlah karung, bukan string status dari client:
-        // bagsCount > 0 → sah diambil; bagsCount 0/null → paksa belum_diambil + feeAmount 0.
+        // Submission menjadi bukti deklarasi; jumlah resmi tetap nol sampai admin menerima.
+        // Pickup lama tanpa submission tetap divalidasi dari bagsCount.
         const sacksCount = asInt(item.bagsCount);
         const hasValidBags = sacksCount !== null && sacksCount > 0;
+        const includesSubmission = hasSubmission(item);
         // Jika payload `sudah_diambil`, bagsCount TIDAK BOLEH 0/null; bagsCount 0/null
         // selalu dipaksa `belum_diambil`. Simpan `pickupStatus` yang sudah divalidasi ini.
-        const isPickedUp = hasValidBags;
-        const validatedPickupStatus = isPickedUp
-          ? 'sudah_diambil'
-          : 'belum_diambil';
+        const isPickedUp = includesSubmission || hasValidBags;
 
         // IDOR guard: record milik petugas lain tidak boleh diubah.
         if (server && server.collectorId !== collectorId) {
@@ -277,19 +273,41 @@ export class SyncService {
           }
         }
 
+        // Request metadata yang diulang setelah server menerima submission tidak
+        // boleh mengembalikan status validasi atau nilai resmi ke status pending.
+        // Retry submission hanya boleh dihentikan setelah Admin menerima/record legacy.
+        // Untuk status pending atau ditolak, sinkronisasi tetap berjalan agar nilai
+        // resmi lama yang keliru dinormalisasi menjadi 0.
+        if (
+          includesSubmission &&
+          server !== null &&
+          server.currentSubmissionId === item.submission?.id &&
+          (server.validationStatus === 'diterima' ||
+            server.validationStatus === 'legacy')
+        ) {
+          synced.push(id);
+          continue;
+        }
+
         const dueDate = asDate(item.dueDate);
         if (server || dueDate) {
-          const calculatedAmount = isPickedUp ? sacksCount * FEE_PER_SACK : 0;
+          const calculatedAmount =
+            isPickedUp && !includesSubmission && sacksCount !== null
+              ? sacksCount * FEE_PER_SACK
+              : 0;
           const data = {
-            pickupStatus: validatedPickupStatus,
-            pickedAt: isPickedUp
-              ? (asDate(item.pickedAt) ?? undefined)
-              : undefined,
-            bagsCount: sacksCount ?? 0,
-            feeAmount: calculatedAmount,
-            paymentStatus: isPickedUp
+            pickupStatus: 'sudah_diambil',
+            pickedAt: asDate(item.pickedAt) ?? undefined,
+            bagsCount: includesSubmission ? 0 : (sacksCount ?? 0),
+            feeAmount: includesSubmission ? 0 : calculatedAmount,
+            paymentStatus: includesSubmission
               ? 'belum_bayar'
-              : asText(item.paymentStatus),
+              : isPickedUp
+                ? 'belum_bayar'
+                : asText(item.paymentStatus),
+            ...(includesSubmission
+              ? { validationStatus: 'menunggu_foto' }
+              : {}),
           };
 
           if (!server) {
@@ -383,8 +401,9 @@ export class SyncService {
                 const activePaid = paidAggregate._sum.amount ?? 0;
                 const transactionalData = {
                   ...data,
-                  paymentStatus:
-                    calculatedAmount === 0 || activePaid >= calculatedAmount
+                  paymentStatus: includesSubmission
+                    ? 'belum_bayar'
+                    : calculatedAmount === 0 || activePaid >= calculatedAmount
                       ? 'lunas'
                       : activePaid > 0
                         ? 'sebagian'

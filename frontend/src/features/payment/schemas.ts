@@ -29,6 +29,7 @@ export const paymentRecordSchema = z.object({
   bagsCount: z.number().int().min(0).nullable(),
   feeAmount: z.number().int().min(0),
   paymentStatus: z.enum(['belum_bayar', 'sebagian', 'lunas']),
+  validationStatus: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -56,6 +57,7 @@ export const outstandingRowSchema = z.object({
   paid: z.number().int().min(0),
   sisa: z.number().int().min(1),
   paymentStatus: z.enum(['belum_bayar', 'sebagian', 'lunas']),
+  validationStatus: z.enum(['diterima', 'legacy', 'menunggu_foto', 'menunggu_validasi', 'ditolak']),
   /** Tandai data lokal (Dexie, belum tersinkron) vs backend. */
   fromLocal: z.boolean().optional(),
 })

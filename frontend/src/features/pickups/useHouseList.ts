@@ -8,7 +8,7 @@ import {
   fetchAdminAdjustments,
   listPendingPickupIds,
   listTodayFromDb,
-  recordPickup as savePickup,
+  savePickupWithSubmission,
   skipPickup as saveSkip,
 } from './service'
 import type { TodayPickup } from './schemas'
@@ -23,7 +23,7 @@ export interface UseHouseListResult {
   loading: boolean
   offline: boolean
   refresh: () => Promise<void>
-  recordPickup: typeof savePickup
+  savePickupWithSubmission: typeof savePickupWithSubmission
   skipPickup: typeof saveSkip
 }
 
@@ -139,7 +139,7 @@ export function useHouseList(): UseHouseListResult {
     loading,
     offline,
     refresh,
-    recordPickup: savePickup,
+    savePickupWithSubmission,
     skipPickup: saveSkip,
   }
 }

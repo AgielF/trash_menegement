@@ -18,6 +18,16 @@ export const pickupSkipSchema = z.object({
   createdAt: z.string(),
 })
 
+export const pickupSubmissionSchema = z.object({
+  id: z.string().min(1),
+  attemptNo: z.number().int().min(1),
+  declaredBags: z.number().int().min(0),
+  status: z.enum(['menunggu_foto', 'menunggu_validasi', 'diterima', 'ditolak']),
+  rejectReason: z.string().nullable(),
+  photoSha256: z.string().nullable().optional(),
+  clientCapturedAt: z.string().nullable().optional(),
+})
+
 export const todayHouseBriefSchema = z.object({
   id: z.string().min(1),
   ownerName: z.string().min(1),
@@ -37,6 +47,9 @@ export const todayPickupSchema = z.object({
   bagsCount: z.number().int().min(0).nullable(),
   feeAmount: z.number().int().min(0),
   paymentStatus: z.enum(['belum_bayar', 'sebagian', 'lunas']),
+  validationStatus: z.string().nullable().optional(),
+  currentSubmissionId: z.string().nullable().optional(),
+  currentSubmission: pickupSubmissionSchema.nullable().optional(),
   house: todayHouseBriefSchema,
   skips: z.array(pickupSkipSchema),
   createdAt: z.string(),

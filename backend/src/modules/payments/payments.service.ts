@@ -158,6 +158,7 @@ export class PaymentsService {
       where: {
         houseId,
         pickupStatus: 'sudah_diambil',
+        validationStatus: { in: ['diterima', 'legacy'] },
         // Hanya kasbon pada rumah valid (tidak ter-soft-delete, ownerName terisi).
         house: { deletedAt: null, ownerName: { not: '' } },
       },
@@ -181,6 +182,7 @@ export class PaymentsService {
           paid,
           sisa: record.feeAmount - paid,
           paymentStatus: record.paymentStatus,
+          validationStatus: record.validationStatus,
         };
       })
       .filter((record) => record.sisa > 0);

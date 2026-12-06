@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { request } from '@/shared/api/http'
 import { cachedGet, invalidateCache } from '@/shared/api/requestCache'
-import { db, type PickupRow } from '@/shared/db/db'
+import { db, type PickupRow, type SubmissionRow } from '@/shared/db/db'
 import { enqueueOutbox } from '@/features/sync/service'
 import { newId } from '@/shared/lib/id'
-import { getTodayWib, toWibDateString } from '@/shared/lib/date'
+import { getTodayWib, nowWib, toWibDateString } from '@/shared/lib/date'
+import type { ProcessedImage } from './imageProcessor'
 import {
   startDayResponseSchema,
   statsResponseSchema,
@@ -34,12 +35,25 @@ export async function cacheTodayRows(
   const rowsById = new Map(rows.map((row) => [row.id, row]))
   for (const row of adminAdjustmentRows ?? []) rowsById.set(row.id, row)
 
-  await db.transaction('rw', db.pickups, db.outbox, async () => {
+  await db.transaction('rw', db.pickups, db.outbox, db.submissions, async () => {
     const remoteRows = [...rowsById.values()]
     const localRows = (await Promise.all(remoteRows.map((row) => db.pickups.get(row.id)))).filter(
       (row): row is PickupRow => row !== undefined,
     )
-    const mergedRows = mergeTodayPickupRows(remoteRows, localRows, adminAdjustmentRows, today)
+    const pendingSubmissionRows = await db.submissions
+      .where('status')
+      .equals('menunggu_unggah')
+      .toArray()
+    const pendingSubmissionRecordIds = new Set(
+      pendingSubmissionRows.map((submission) => submission.recordId),
+    )
+    const mergedRows = mergeTodayPickupRows(
+      remoteRows,
+      localRows,
+      adminAdjustmentRows,
+      today,
+      pendingSubmissionRecordIds,
+    )
 
     for (const row of mergedRows) {
       // Jangan cache record tanpa rumah valid / nama pemilik kosong.
@@ -72,6 +86,7 @@ export function mergeTodayPickupRows(
   localRows: readonly PickupRow[],
   adminAdjustmentRows: readonly TodayPickup[] | undefined,
   today: string,
+  pendingSubmissionRecordIds: ReadonlySet<string> = new Set(),
 ): PickupRow[] {
   const rowsById = new Map(remoteRows.map((row) => [row.id, row]))
   const localById = new Map(localRows.map((row) => [row.id, row]))
@@ -102,7 +117,22 @@ export function mergeTodayPickupRows(
     for (const skip of adminSkipsByRecord.get(row.id) ?? []) {
       skipsByDate.set(skip.skipDate, skip)
     }
-    return { ...row, skips: [...skipsByDate.values()] }
+    const local = localById.get(row.id)
+    if (pendingSubmissionRecordIds.has(row.id) && local !== undefined) {
+      return { ...local, skips: [...skipsByDate.values()] }
+    }
+    return {
+      ...row,
+      validationStatus:
+        row.validationStatus !== undefined ? row.validationStatus : local?.validationStatus,
+      currentSubmissionId:
+        row.currentSubmissionId !== undefined
+          ? row.currentSubmissionId
+          : local?.currentSubmissionId,
+      currentSubmission:
+        row.currentSubmission !== undefined ? row.currentSubmission : local?.currentSubmission,
+      skips: [...skipsByDate.values()],
+    }
   })
 }
 
@@ -161,26 +191,95 @@ export async function fetchStats(range: StatsRange): Promise<StatsResponse> {
 }
 
 /**
- * PATCH /pickups/:id/pickup — offline-first: tulis Dexie dulu, antre ke outbox;
- * runPush() mengirim PATCH fisik nanti (server validasi = sumber kebenaran).
+ * Simpan deklarasi pickup dan submission secara lokal; jumlah resmi baru dibuat
+ * server setelah admin menerima validasi.
  */
-export async function recordPickup(record: PickupRow, bagsCount: number): Promise<PickupRow> {
-  const nowIso = new Date().toISOString()
+export async function savePickupWithSubmission(
+  record: PickupRow,
+  bagsCount: number,
+  photo: ProcessedImage,
+): Promise<PickupRow> {
+  const capturedAt = nowWib()
+  const nowIso = capturedAt.toISOString()
+  const existingSubmissions = await db.submissions.where('recordId').equals(record.id).toArray()
+  const attemptNo =
+    Math.max(
+      record.currentSubmission?.attemptNo ?? 0,
+      existingSubmissions.reduce(
+        (maxAttempt, submission) => Math.max(maxAttempt, submission.attemptNo),
+        0,
+      ),
+    ) + 1
+  const submissionId = newId()
   const updated: PickupRow = {
     ...record,
     pickupStatus: 'sudah_diambil',
     pickedAt: nowIso,
-    bagsCount,
-    feeAmount: bagsCount * PICKUP_FEE_PER_SACK,
+    bagsCount: 0,
+    feeAmount: 0,
     paymentStatus: 'belum_bayar',
+    validationStatus: 'menunggu_foto',
+    currentSubmissionId: submissionId,
+    currentSubmission: {
+      id: submissionId,
+      attemptNo,
+      declaredBags: bagsCount,
+      status: 'menunggu_foto',
+      rejectReason: null,
+      photoSha256: photo.sha256,
+      clientCapturedAt: nowIso,
+    },
     updatedAt: nowIso,
   }
-  await db.pickups.put(updated)
-  await enqueueOutbox({
-    clientRef: newId(),
-    method: 'PATCH',
-    url: `/pickups/${record.id}/pickup`,
-    body: { sacksCount: bagsCount },
+  const submission: SubmissionRow = {
+    id: submissionId,
+    recordId: record.id,
+    status: 'menunggu_unggah',
+    attemptNo,
+    declaredBags: bagsCount,
+    clientCapturedAt: nowIso,
+    photoSha256: photo.sha256,
+    photoBuffer: photo.buffer,
+    mime: photo.mime,
+    width: photo.width,
+    height: photo.height,
+    createdAt: capturedAt.getTime(),
+  }
+  const metadataBody = {
+    pickups: [
+      {
+        id: updated.id,
+        houseId: updated.houseId,
+        dueDate: updated.dueDate,
+        pickupStatus: updated.pickupStatus,
+        pickedAt: updated.pickedAt,
+        bagsCount: 0,
+        feeAmount: 0,
+        paymentStatus: updated.paymentStatus,
+        updatedAt: updated.updatedAt,
+        submission: {
+          id: submission.id,
+          attemptNo: submission.attemptNo,
+          declaredBags: submission.declaredBags,
+          clientCapturedAt: submission.clientCapturedAt,
+          photoSha256: submission.photoSha256,
+        },
+      },
+    ],
+  }
+  await db.transaction('rw', db.pickups, db.submissions, db.outbox, async () => {
+    await db.pickups.put(updated)
+    await db.submissions.put(submission)
+    await db.outbox.put({
+      clientRef: submissionId,
+      type: 'metadata',
+      method: 'POST',
+      url: '/sync/push',
+      body: metadataBody,
+      createdAt: capturedAt.getTime(),
+      attempts: 0,
+      status: 'pending',
+    })
   })
   invalidateCache('/pickups/')
   return updated
@@ -203,6 +302,7 @@ export async function skipPickup(record: PickupRow, reason: string): Promise<Pic
   await db.pickups.put(updated)
   await enqueueOutbox({
     clientRef: skipId,
+    type: 'metadata',
     method: 'POST',
     url: `/pickups/${record.id}/skip`,
     body: { reason },
@@ -250,7 +350,11 @@ async function collectPickupIds(
     .where('status')
     .anyOf([...statuses])
     .toArray()
-  const pendingIds = new Set<string>()
+  const pendingSubmissions = await db.submissions
+    .where('status')
+    .equals('menunggu_unggah')
+    .toArray()
+  const pendingIds = new Set(pendingSubmissions.map((submission) => submission.recordId))
   for (const item of items) {
     const prefix = '/pickups/'
     const suffix = item.url.endsWith('/pickup')
