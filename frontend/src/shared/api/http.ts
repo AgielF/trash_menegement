@@ -49,12 +49,17 @@ http.interceptors.response.use(undefined, (error: unknown) => {
   const status = error.response?.status ?? null
   if (status === 401 && !hooks.isAuthRequest(error.config?.url ?? '')) hooks.onUnauthorized()
   const data: unknown = error.response?.data
-  const hasBackendMessage =
-    typeof data === 'object' &&
-    data !== null &&
-    'message' in data &&
-    typeof data.message === 'string'
-  const backendMessage = hasBackendMessage ? String(data.message) : null
+  const rawMessage: unknown =
+    typeof data === 'object' && data !== null && 'message' in data
+      ? (data as { message?: unknown }).message
+      : undefined
+  // NestJS validasi mengembalikan `message` sebagai array; gabung dengan ', '.
+  const backendMessage =
+    typeof rawMessage === 'string'
+      ? rawMessage
+      : Array.isArray(rawMessage)
+        ? rawMessage.map((m) => (typeof m === 'string' ? m : JSON.stringify(m))).join(', ')
+        : null
   const fallbackMessage =
     status === null
       ? 'Tidak dapat terhubung ke server. Harap periksa koneksi internet.'

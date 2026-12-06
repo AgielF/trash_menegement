@@ -10,6 +10,7 @@ import { formatWibDateLabel, getTodayWib } from '@/shared/lib/date'
 import { LogOut } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { APP_PATHS } from '@/config/routes'
+import { fetchValidationsSummary } from './api'
 
 const adminStatsSchema = z.object({
   totalHouses: z.number().int().nonnegative(),
@@ -52,6 +53,7 @@ export function AdminDashboardPage(): React.ReactElement {
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [validationsCount, setValidationsCount] = useState(0)
 
   useEffect(() => {
     void cachedGet({ method: 'GET', url: '/admin/stats' }, adminStatsSchema)
@@ -68,6 +70,18 @@ export function AdminDashboardPage(): React.ReactElement {
       .finally(() => {
         setLoading(false)
       })
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void fetchValidationsSummary()
+      .then((summary) => {
+        if (active) setValidationsCount(summary.menungguValidasi)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
   }, [])
 
   function onLogout(): void {
@@ -112,6 +126,25 @@ export function AdminDashboardPage(): React.ReactElement {
         ) : null}
 
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => {
+              void navigate(APP_PATHS.adminValidations)
+            }}
+            className="cursor-pointer rounded-2xl bg-card-green p-4 text-left text-white shadow-sm transition duration-200 hover:scale-[1.02] hover:bg-green-700 focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2"
+          >
+            <div className="flex items-center justify-between">
+              <span
+                aria-hidden="true"
+                className="grid h-10 w-10 place-items-center rounded-full bg-white/20 text-2xl"
+              >
+                ✓
+              </span>
+              <span className="text-2xl font-bold">{String(validationsCount)}</span>
+            </div>
+            <h2 className="mt-3 text-sm font-bold">Antrean Validasi</h2>
+            <p className="text-xs text-white/80">Pengajuan menunggu validasi admin</p>
+          </button>
           {STAT_CARDS.map((card) => {
             const target =
               card.key === 'totalHouses' ? APP_PATHS.adminHouses : APP_PATHS.adminSettings

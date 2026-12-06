@@ -7,6 +7,7 @@ import {
   Building2,
   CalendarClock,
   CircleDollarSign,
+  ClipboardCheck,
   LayoutDashboard,
   MapPin,
   Settings,
@@ -18,6 +19,7 @@ import { AdminHousesPage } from '@/features/admin/AdminHousesPage'
 import { AdminPendingPage } from '@/features/admin/AdminPendingPage'
 import { AdminSettingsPage } from '@/features/admin/AdminSettingsPage'
 import { AdminFinancePage } from '@/features/admin/AdminFinancePage'
+import { AdminValidationsPage } from '@/features/admin/AdminValidationsPage'
 import { ImportPage } from '@/features/admin/ImportPage'
 import { AdminAreasPage } from '@/features/admin/AdminAreasPage'
 import { AdminAreaRoutePage } from '@/features/admin/AdminAreaRoutePage'
@@ -52,6 +54,7 @@ export const APP_PATHS = {
   adminPending: '/admin/pending',
   adminSettings: '/admin/settings',
   adminFinance: '/admin/finance',
+  adminValidations: '/admin/validations',
   adminImport: '/admin/import',
   adminAreas: '/admin/areas',
   adminAreaRoute: (areaId: string): string => `/admin/areas/${areaId}/route`,
@@ -207,6 +210,17 @@ export const APP_ROUTES: readonly AppRoute[] = [
     navIcon: CircleDollarSign,
     navRoles: ['admin'],
     navOrder: 4,
+  },
+  {
+    path: APP_PATHS.adminValidations,
+    element: createElement(AdminValidationsPage),
+    requiredRole: 'admin',
+    parentPath: APP_PATHS.admin,
+    showInNav: true,
+    navLabel: 'Validasi Pengambilan',
+    navIcon: ClipboardCheck,
+    navRoles: ['admin'],
+    navOrder: 5,
   },
   {
     path: APP_PATHS.adminImport,

@@ -1,4 +1,5 @@
 import { IsOptional, IsString, IsUUID, IsISO8601, IsInt, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class ListValidationsDto {
   @IsOptional() @IsString() status?: string;
@@ -6,6 +7,8 @@ export class ListValidationsDto {
   @IsOptional() @IsUUID() areaId?: string;
   @IsOptional() @IsISO8601() startDate?: string;
   @IsOptional() @IsISO8601() endDate?: string;
-  @IsOptional() @IsInt() @Min(1) page?: number;
-  @IsOptional() @IsInt() @Min(1) pageSize?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number = 1;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) pageSize?: number = 20;
+  @IsOptional() @IsString() search?: string;
+  @IsOptional() @IsString() q?: string;
 }

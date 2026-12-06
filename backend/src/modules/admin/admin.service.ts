@@ -205,8 +205,19 @@ export class AdminService {
   async listValidations(query: ListValidationsDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
+    const search = (query.search ?? query.q ?? '').trim();
     const where = {
       ...(query.status !== undefined ? { status: query.status } : {}),
+      // Cari nama rumah / nama petugas (case-insensitive contains).
+      ...(search !== ''
+        ? {
+            OR: [
+              { record: { house: { ownerName: { contains: search, mode: 'insensitive' as const } } } },
+              // nama petugas di-cari via relasi `record.collector`
+              { record: { collector: { fullName: { contains: search, mode: 'insensitive' as const } } } },
+            ],
+          }
+        : {}),
       ...(query.collectorId !== undefined ? { submittedBy: query.collectorId } : {}),
       ...(query.startDate !== undefined ? { createdAt: { gte: new Date(query.startDate) } } : {}),
       ...(query.endDate !== undefined ? { createdAt: { lte: new Date(query.endDate) } } : {}),

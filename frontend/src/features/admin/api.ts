@@ -337,3 +337,143 @@ export async function cancelScheduleAdjustment(id: string): Promise<{ success: b
   invalidateCache('/pickups/my-schedule')
   return result
 }
+
+// ---- Transparansi pengambilan: validasi admin ----
+export const pickupSubmissionSchema = z.object({
+  id: z.string(),
+  recordId: z.string(),
+  attemptNo: z.number().int(),
+  declaredBags: z.number().int(),
+  ratePerBag: z.number().int(),
+  submittedBy: z.string(),
+  clientCapturedAt: z.string().nullable(),
+  photoKey: z.string().nullable(),
+  photoMime: z.string().nullable(),
+  photoSha256: z.string().nullable(),
+  photoUploadedAt: z.string().nullable(),
+  status: z.string(),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  rejectReason: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  record: z
+    .object({
+      id: z.string(),
+      houseId: z.string(),
+      collectorId: z.string(),
+      dueDate: z.string(),
+      pickupStatus: z.string(),
+      bagsCount: z.number().int().nullable(),
+      feeAmount: z.number().int(),
+      paymentStatus: z.string(),
+      validationStatus: z.string().nullable(),
+      house: z
+        .object({
+          id: z.string(),
+          ownerName: z.string(),
+          rt: z.string(),
+          gang: z.string(),
+          areaId: z.string().nullable(),
+        })
+        .nullable()
+        .optional(),
+    })
+    .nullable()
+    .optional(),
+})
+
+export const validationsResponseSchema = z.object({
+  data: z.array(pickupSubmissionSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+  hasMore: z.boolean(),
+})
+
+export const validationsSummarySchema = z.object({
+  menungguValidasi: z.number().int(),
+  perCollector: z.array(z.object({ collectorId: z.string(), count: z.number().int() })),
+  oldestPendingAt: z.string().nullable(),
+  oldestPendingAgeMs: z.number().nullable(),
+})
+
+export type PickupSubmission = z.infer<typeof pickupSubmissionSchema>
+export type ValidationsResponse = z.infer<typeof validationsResponseSchema>
+export type ValidationsSummary = z.infer<typeof validationsSummarySchema>
+
+export interface ValidationsParams {
+  status?: string
+  collectorId?: string
+  areaId?: string
+  startDate?: string
+  endDate?: string
+  page?: number
+  pageSize?: number
+  /** Cari nama rumah/petugas — teruskan sebagai query param ke backend. */
+  search?: string
+  q?: string
+}
+
+/** GET /admin/validations (filter + paginasi). cachedGet TTL 30s. */
+export async function fetchValidations(
+  params: ValidationsParams = {},
+): Promise<ValidationsResponse> {
+  // Buang parameter yang undefined/null/kosong supaya tidak kirim `search=`/`collectorId=`.
+  const raw = {
+    status: params.status,
+    collectorId: params.collectorId,
+    areaId: params.areaId,
+    startDate: params.startDate,
+    endDate: params.endDate,
+    page: params.page,
+    pageSize: params.pageSize,
+    search: params.search,
+    q: params.q,
+  }
+  const query = Object.fromEntries(
+    (Object.entries(raw) as [string, unknown][]).filter(
+      ([, value]) => value !== undefined && value !== null && value !== '',
+    ),
+  )
+  return cachedGet(
+    { method: 'GET', url: '/admin/validations', params: query },
+    validationsResponseSchema,
+    { ttl: 30_000 },
+  )
+}
+
+/** GET /admin/validations/summary. */
+export async function fetchValidationsSummary(): Promise<ValidationsSummary> {
+  return cachedGet({ method: 'GET', url: '/admin/validations/summary' }, validationsSummarySchema, {
+    ttl: 30_000,
+  })
+}
+
+/** POST /admin/validations/:id/accept. */
+export async function acceptValidation(id: string): Promise<PickupSubmission> {
+  const result = await request(
+    { method: 'POST', url: `/admin/validations/${id}/accept` },
+    pickupSubmissionSchema,
+  )
+  invalidateCache('/admin/validations')
+  return result
+}
+
+/** POST /admin/validations/:id/reject. */
+export async function rejectValidation(id: string, reason: string): Promise<PickupSubmission> {
+  const result = await request(
+    { method: 'POST', url: `/admin/validations/${id}/reject`, data: { reason } },
+    pickupSubmissionSchema,
+  )
+  invalidateCache('/admin/validations')
+  return result
+}
+
+/** Foto submission dengan Authorization Bearer (axios blob). */
+export async function fetchSubmissionPhotoBlob(id: string): Promise<string> {
+  const response = await http.get<Blob>(`/pickups/submissions/${id}/photo`, {
+    responseType: 'blob',
+  })
+  return URL.createObjectURL(response.data)
+}
