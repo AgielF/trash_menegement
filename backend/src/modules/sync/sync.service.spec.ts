@@ -47,6 +47,7 @@ describe('SyncService', () => {
     prisma.pickupRecord.findUnique.mockResolvedValue({
       id: 'record-1',
       collectorId: 'collector-1',
+      validationStatus: 'diterima',
     });
     prisma.pickupRecord.findUniqueOrThrow.mockResolvedValue({
       id: 'record-1',
@@ -82,13 +83,16 @@ describe('SyncService', () => {
     prisma.pickupRecord.findUnique.mockResolvedValue({
       id: 'record-1',
       collectorId: 'collector-1',
+      validationStatus: 'diterima',
     });
     prisma.pickupRecord.findUniqueOrThrow.mockResolvedValue({
       id: 'record-1',
       feeAmount: 5000,
       payments: [{ amount: 5000 }],
     });
-    prisma.pickupRecord.update.mockRejectedValue(new Error('status update failed'));
+    prisma.pickupRecord.update.mockRejectedValue(
+      new Error('status update failed'),
+    );
 
     await expect(
       service.pushOfflineData(

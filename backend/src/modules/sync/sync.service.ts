@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PushSyncPayloadDto, SyncItem } from './dto/push-sync.dto';
 
@@ -40,6 +41,10 @@ function asDate(value: unknown): Date | null {
 }
 
 /** Kasus khusus: nomor serial tanggal Excel/lokal? Tidak dipakai di sini. */
+function hasSubmission(item: SyncItem): boolean {
+  return item.submission !== undefined && item.submission !== null;
+}
+
 function asInt(value: unknown): number | null {
   const n = asNumber(value);
   return n === null ? null : Math.trunc(n);
@@ -114,7 +119,22 @@ export class SyncService {
           house: { deletedAt: null, ownerName: { not: '' } },
           ...(updatedSince ? { updatedAt: updatedSince } : {}),
         },
-        include: { skips: true },
+        select: {
+          id: true,
+          houseId: true,
+          collectorId: true,
+          dueDate: true,
+          pickupStatus: true,
+          pickedAt: true,
+          bagsCount: true,
+          feeAmount: true,
+          paymentStatus: true,
+          validationStatus: true,
+          currentSubmissionId: true,
+          updatedAt: true,
+          skips: true,
+          currentSubmission: true,
+        },
         orderBy: { updatedAt: 'asc' },
       })
     ).map((record) => ({
@@ -127,6 +147,9 @@ export class SyncService {
       bagsCount: record.bagsCount,
       feeAmount: record.feeAmount,
       paymentStatus: record.paymentStatus,
+      validationStatus: record.validationStatus,
+      currentSubmissionId: record.currentSubmissionId,
+      currentSubmission: record.currentSubmission,
       updatedAt: record.updatedAt,
       skips: record.skips,
     }));
@@ -386,6 +409,11 @@ export class SyncService {
               });
             }
           }
+          // Transparansi pengambilan: submission offline -> PickupSubmission 'menunggu_foto'.
+          // JANGAN isi bagsCount/feeAmount resmi; menunggu validasi admin.
+          if (isPickedUp && hasSubmission(item)) {
+            await this.applySubmission(id, collectorId, item, server?.id ?? id);
+          }
           synced.push(id);
         } else {
           conflicts.push(id); // record baru tanpa due_date tidak bisa dibuat
@@ -438,6 +466,13 @@ export class SyncService {
           });
           if (!record || record.collectorId !== collectorId) {
             // Catatan tidak ada atau bukan milik petugas ini.
+            return 'conflict' as const;
+          }
+          // Penjaga pembayaran: hanya validationStatus 'diterima' atau 'legacy'.
+          if (
+            record.validationStatus !== 'diterima' &&
+            record.validationStatus !== 'legacy'
+          ) {
             return 'conflict' as const;
           }
 
@@ -495,5 +530,51 @@ export class SyncService {
     }
 
     return { synced, conflicts };
+  }
+
+  /** Submission offline -> PickupSubmission 'menunggu_foto'; validationStatus menunggu_foto. */
+  private async applySubmission(
+    recordIdParam: string,
+    collectorId: string,
+    item: SyncItem,
+    recordId: string,
+  ): Promise<void> {
+    const submission = item.submission;
+    const subId = submission?.id ?? randomUUID();
+    const attemptNo = submission?.attemptNo ?? 1;
+    const declaredBags = submission?.declaredBags ?? asInt(item.bagsCount) ?? 0;
+    const clientCapturedAt = asDate(submission?.clientCapturedAt) ?? undefined;
+    const photoSha256 = submission?.photoSha256;
+
+    await this.prisma.$transaction(async (tx) => {
+      const submissionRecord = await tx.pickupSubmission.upsert({
+        where: { recordId_attemptNo: { recordId, attemptNo } },
+        update: {
+          declaredBags,
+          clientCapturedAt,
+          photoSha256,
+          status: 'menunggu_foto',
+        },
+        create: {
+          id: subId,
+          recordId,
+          attemptNo,
+          declaredBags,
+          ratePerBag: FEE_PER_SACK,
+          submittedBy: collectorId,
+          clientCapturedAt,
+          photoSha256,
+          status: 'menunggu_foto',
+        },
+        select: { id: true },
+      });
+      await tx.pickupRecord.update({
+        where: { id: recordId },
+        data: {
+          validationStatus: 'menunggu_foto',
+          currentSubmissionId: submissionRecord.id,
+        },
+      });
+    });
   }
 }

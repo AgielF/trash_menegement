@@ -9,7 +9,9 @@ describe('SchedulesService', () => {
 
   it('updates affected pickup timestamps when creating today adjustment skips', async () => {
     const tx = {
-      scheduleAdjustment: { create: jest.fn().mockResolvedValue({ id: 'adjustment-1' }) },
+      scheduleAdjustment: {
+        create: jest.fn().mockResolvedValue({ id: 'adjustment-1' }),
+      },
       house: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -33,8 +35,9 @@ describe('SchedulesService', () => {
     };
     const prisma = {
       scheduleAdjustment: { findFirst: jest.fn().mockResolvedValue(null) },
-      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) =>
-        callback(tx),
+      $transaction: jest.fn(
+        (callback: (transaction: typeof tx) => Promise<unknown>) =>
+          callback(tx),
       ),
     } as unknown as PrismaService;
     const service = new SchedulesService(prisma);
@@ -69,11 +72,13 @@ describe('SchedulesService', () => {
     const tx = {
       scheduleAdjustment: { update: jest.fn().mockResolvedValue({}) },
       pickupSkip: {
-        findMany: jest.fn().mockResolvedValue([
-          { recordId: 'record-1' },
-          { recordId: 'record-2' },
-          { recordId: 'record-1' },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { recordId: 'record-1' },
+            { recordId: 'record-2' },
+            { recordId: 'record-1' },
+          ]),
         deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
       },
       pickupRecord: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
@@ -86,13 +91,16 @@ describe('SchedulesService', () => {
           cancelledAt: null,
         }),
       },
-      $transaction: jest.fn((callback: (transaction: typeof tx) => Promise<unknown>) =>
-        callback(tx),
+      $transaction: jest.fn(
+        (callback: (transaction: typeof tx) => Promise<unknown>) =>
+          callback(tx),
       ),
     } as unknown as PrismaService;
     const service = new SchedulesService(prisma);
 
-    await expect(service.cancelAdjustment('adjustment-1')).resolves.toEqual({ success: true });
+    await expect(service.cancelAdjustment('adjustment-1')).resolves.toEqual({
+      success: true,
+    });
 
     expect(tx.pickupSkip.deleteMany).toHaveBeenCalledWith({
       where: {

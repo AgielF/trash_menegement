@@ -34,6 +34,13 @@ export class PaymentsService {
         'Pengambilan belum dicatat, tidak bisa menerima pembayaran',
       );
     }
+    // Penjaga pembayaran: hanya validationStatus 'diterima' atau 'legacy'.
+    const validationStatus = record.validationStatus;
+    if (validationStatus !== 'diterima' && validationStatus !== 'legacy') {
+      throw new BadRequestException(
+        'Pembayaran belum bisa dilakukan. Menunggu validasi admin.',
+      );
+    }
 
     // Race condition guard: kunci baris record (SELECT ... FOR UPDATE) lalu
     // hitung ulang sisa DI DALAM transaksi, sehingga dua pembayaran paralel
@@ -44,6 +51,11 @@ export class PaymentsService {
       const fresh = await tx.pickupRecord.findUniqueOrThrow({
         where: { id: record.id },
       });
+      if (fresh.validationStatus !== 'diterima' && fresh.validationStatus !== 'legacy') {
+        throw new BadRequestException(
+          'Pembayaran belum bisa dilakukan. Menunggu validasi admin.',
+        );
+      }
       const paidAgg = await tx.payment.aggregate({
         where: { recordId: fresh.id, voidedAt: null },
         _sum: { amount: true },

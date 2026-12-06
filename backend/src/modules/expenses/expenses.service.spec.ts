@@ -55,7 +55,12 @@ describe('ExpensesService', () => {
         amount: 6000,
         description: ' Pembelian barang ',
         items: [
-          { itemName: '  Kantong   Sampah ', quantity: 2, unit: '  pak  besar ', unitPrice: 3000 },
+          {
+            itemName: '  Kantong   Sampah ',
+            quantity: 2,
+            unit: '  pak  besar ',
+            unitPrice: 3000,
+          },
         ],
       },
       'admin-1',
@@ -230,7 +235,9 @@ describe('ExpensesService', () => {
           expenseDate: '2026-11-20',
           amount: 5000,
           description: 'Pembelian barang',
-          items: [{ itemName: 'Kantong', quantity: 2, unit: 'pak', unitPrice: 3000 }],
+          items: [
+            { itemName: 'Kantong', quantity: 2, unit: 'pak', unitPrice: 3000 },
+          ],
         },
         'admin-1',
       ),
@@ -264,19 +271,22 @@ describe('ExpensesService', () => {
       expenseDate: '2026-11-20',
       amount: 2_147_483_648,
       description: 'Pembelian barang',
-      items: Array.from({ length: 51 }, () => Object.assign(new ExpenseItemDto(), {
-        itemName: 'Barang',
-        quantity: 1_000_001,
-        unit: 'pcs',
-        unitPrice: 2_147_483_648,
-      })),
+      items: Array.from({ length: 51 }, () =>
+        Object.assign(new ExpenseItemDto(), {
+          itemName: 'Barang',
+          quantity: 1_000_001,
+          unit: 'pcs',
+          unitPrice: 2_147_483_648,
+        }),
+      ),
     });
 
     const errors = await validate(dto);
     expect(errors.map((error) => error.property)).toEqual(
       expect.arrayContaining(['amount', 'items']),
     );
-    const itemErrors = errors.find((error) => error.property === 'items')?.children ?? [];
+    const itemErrors =
+      errors.find((error) => error.property === 'items')?.children ?? [];
     expect(itemErrors).toHaveLength(51);
     expect(itemErrors[0]?.children?.map((error) => error.property)).toEqual(
       expect.arrayContaining(['quantity', 'unitPrice']),
@@ -317,12 +327,22 @@ describe('ExpensesService', () => {
           OR: expect.arrayContaining([
             { description: { contains: 'karung', mode: 'insensitive' } },
             { vendorName: { contains: 'karung', mode: 'insensitive' } },
-            { items: { some: { itemName: { contains: 'karung', mode: 'insensitive' } } } },
+            {
+              items: {
+                some: { itemName: { contains: 'karung', mode: 'insensitive' } },
+              },
+            },
           ]),
         }),
       }),
     );
-    expect(result).toEqual({ data: [], page: 2, pageSize: 10, total: 21, hasMore: true });
+    expect(result).toEqual({
+      data: [],
+      page: 2,
+      pageSize: 10,
+      total: 21,
+      hasMore: true,
+    });
   });
 
   it('rejects an invalid or reversed WIB date range', async () => {
@@ -336,7 +356,9 @@ describe('ExpensesService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     await expect(
-      service.listExpenses(Object.assign(new ListExpensesDto(), { startDate: '2026-02-30' })),
+      service.listExpenses(
+        Object.assign(new ListExpensesDto(), { startDate: '2026-02-30' }),
+      ),
     ).rejects.toThrow('Tanggal pengeluaran tidak valid');
   });
 
@@ -344,7 +366,9 @@ describe('ExpensesService', () => {
     prisma.expense.findMany.mockResolvedValue([]);
     prisma.expense.count.mockResolvedValue(0);
 
-    await service.listExpenses(Object.assign(new ListExpensesDto(), { status: 'void' }));
+    await service.listExpenses(
+      Object.assign(new ListExpensesDto(), { status: 'void' }),
+    );
 
     expect(prisma.expense.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { voidedAt: { not: null } } }),
@@ -384,7 +408,9 @@ describe('ExpensesService', () => {
       }),
     );
     expect(result).toEqual({
-      items: [{ itemName: 'KARUNG', unit: 'pcs', lastUnitPrice: 1250, uses: 2 }],
+      items: [
+        { itemName: 'KARUNG', unit: 'pcs', lastUnitPrice: 1250, uses: 2 },
+      ],
       units: ['pcs'],
     });
   });

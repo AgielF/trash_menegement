@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateScheduleAdjustmentDto } from './dto/create-schedule-adjustment.dto';
-import { getTodayWib, addDaysWib, toWibDateString } from '../../common/utils/wib-date.util';
+import {
+  getTodayWib,
+  addDaysWib,
+  toWibDateString,
+} from '../../common/utils/wib-date.util';
 
 @Injectable()
 export class SchedulesService {
@@ -111,7 +115,12 @@ export class SchedulesService {
 
     const houses = await tx.house.findMany({
       where: houseWhere,
-      select: { id: true, collectorId: true, pickupDay: true, nextDueDate: true },
+      select: {
+        id: true,
+        collectorId: true,
+        pickupDay: true,
+        nextDueDate: true,
+      },
     });
 
     if (houses.length === 0) return;
@@ -299,7 +308,9 @@ export class SchedulesService {
         }
       }
 
-      const recordIds = [...new Set(affectedSkips.map((skip) => skip.recordId))];
+      const recordIds = [
+        ...new Set(affectedSkips.map((skip) => skip.recordId)),
+      ];
       if (recordIds.length > 0) {
         await tx.pickupRecord.updateMany({
           where: { id: { in: recordIds } },

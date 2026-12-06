@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { ListValidationsDto } from './dto/list-validations.dto';
 
 export const KASBON_LIMIT_KEY = 'kasbon_limit_amount';
 
@@ -196,6 +197,100 @@ export class AdminService {
         updatedBy: adminId,
       },
       update: { value: String(value), updatedBy: adminId },
+    });
+  }
+
+  // ---- Transparansi pengambilan: validasi admin ----
+
+  async listValidations(query: ListValidationsDto) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const where = {
+      ...(query.status !== undefined ? { status: query.status } : {}),
+      ...(query.collectorId !== undefined ? { submittedBy: query.collectorId } : {}),
+      ...(query.startDate !== undefined ? { createdAt: { gte: new Date(query.startDate) } } : {}),
+      ...(query.endDate !== undefined ? { createdAt: { lte: new Date(query.endDate) } } : {}),
+      ...(query.areaId !== undefined
+        ? { record: { house: { areaId: query.areaId } } }
+        : {}),
+    };
+    const [data, total] = await Promise.all([
+      this.prisma.pickupSubmission.findMany({
+        where,
+        include: { record: { include: { house: true } } },
+        orderBy: { createdAt: 'asc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.pickupSubmission.count({ where }),
+    ]);
+    return { data, page, pageSize, total, hasMore: page * pageSize < total };
+  }
+
+  async validationsSummary() {
+    const pending = await this.prisma.pickupSubmission.findMany({
+      where: { status: 'menunggu_validasi' },
+      orderBy: { createdAt: 'asc' },
+      select: { submittedBy: true, createdAt: true },
+    });
+    const perCollector = new Map<string, number>();
+    for (const p of pending) perCollector.set(p.submittedBy, (perCollector.get(p.submittedBy) ?? 0) + 1);
+    const oldest = pending[0]?.createdAt ?? null;
+    return {
+      menungguValidasi: pending.length,
+      perCollector: [...perCollector.entries()].map(([collectorId, count]) => ({ collectorId, count })),
+      oldestPendingAt: oldest,
+      oldestPendingAgeMs: oldest !== null ? Date.now() - oldest.getTime() : null,
+    };
+  }
+
+  async validationDetail(id: string) {
+    const submission = await this.prisma.pickupSubmission.findUnique({
+      where: { id },
+      include: { record: { include: { house: true } } },
+    });
+    if (!submission) throw new NotFoundException('Submission tidak ditemukan');
+    return submission;
+  }
+
+  async acceptValidation(id: string, adminId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const submission = await tx.pickupSubmission.findUnique({ where: { id } });
+      if (!submission) throw new NotFoundException('Submission tidak ditemukan');
+      const now = new Date();
+      const updated = await tx.pickupSubmission.update({
+        where: { id },
+        data: { status: 'diterima', decidedBy: adminId, decidedAt: now },
+      });
+      const feeAmount = submission.declaredBags * submission.ratePerBag;
+      await tx.pickupRecord.update({
+        where: { id: submission.recordId },
+        data: {
+          validationStatus: 'diterima',
+          bagsCount: submission.declaredBags,
+          feeAmount,
+        },
+      });
+      return updated;
+    });
+  }
+
+  async rejectValidation(id: string, reason: string, adminId: string) {
+    const clean = reason.trim();
+    if (clean === '') throw new BadRequestException('Alasan penolakan wajib diisi');
+    if (clean.length > 500) throw new BadRequestException('Alasan penolakan maksimal 500 karakter');
+    return this.prisma.$transaction(async (tx) => {
+      const submission = await tx.pickupSubmission.findUnique({ where: { id } });
+      if (!submission) throw new NotFoundException('Submission tidak ditemukan');
+      const updated = await tx.pickupSubmission.update({
+        where: { id },
+        data: { status: 'ditolak', decidedBy: adminId, decidedAt: new Date(), rejectReason: clean },
+      });
+      await tx.pickupRecord.update({
+        where: { id: submission.recordId },
+        data: { validationStatus: 'ditolak' },
+      });
+      return updated;
     });
   }
 }

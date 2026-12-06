@@ -72,10 +72,7 @@ export class ExpensesController {
   }
 
   @Delete(':id')
-  deleteExpense(
-    @Param('id') id: string,
-    @CurrentUser('id') adminId: string,
-  ) {
+  deleteExpense(@Param('id') id: string, @CurrentUser('id') adminId: string) {
     return this.expensesService.deleteExpense(id, adminId);
   }
 

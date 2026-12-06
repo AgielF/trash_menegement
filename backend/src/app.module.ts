@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
+import { StorageModule } from './common/storage/storage.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HousesModule } from './modules/houses/houses.module';
 import { PickupsModule } from './modules/pickups/pickups.module';
@@ -30,6 +31,7 @@ import { SchedulesModule } from './modules/schedules/schedules.module';
       },
     ]),
     PrismaModule,
+    StorageModule,
     AuthModule,
     HousesModule,
     PickupsModule,

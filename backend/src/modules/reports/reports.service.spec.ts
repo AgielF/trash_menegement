@@ -81,7 +81,11 @@ describe('ReportsService', () => {
       }),
     );
     expect(result.incomeByCollector).toEqual([
-      { collectorId: 'receiver-1', collectorName: 'Petugas Penerima', amount: 250_000 },
+      {
+        collectorId: 'receiver-1',
+        collectorName: 'Petugas Penerima',
+        amount: 250_000,
+      },
     ]);
     expect(result.purchasesByItem).toEqual([
       {
@@ -95,7 +99,9 @@ describe('ReportsService', () => {
     ]);
     expect(result.itemizedAmount).toBe(200_000);
     expect(expenseFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ voidedAt: null }) }),
+      expect.objectContaining({
+        where: expect.objectContaining({ voidedAt: null }),
+      }),
     );
   });
 });

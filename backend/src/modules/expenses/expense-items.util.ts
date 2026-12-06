@@ -62,11 +62,16 @@ function recordVariant(
   display: string,
   createdAt: number,
 ): void {
-  const variant = variants.get(key) ?? { count: 0, latestAt: createdAt, display };
+  const variant = variants.get(key) ?? {
+    count: 0,
+    latestAt: createdAt,
+    display,
+  };
   variant.count += 1;
   if (
     createdAt > variant.latestAt ||
-    (createdAt === variant.latestAt && display.localeCompare(variant.display) < 0)
+    (createdAt === variant.latestAt &&
+      display.localeCompare(variant.display) < 0)
   ) {
     variant.latestAt = createdAt;
     variant.display = display;
@@ -75,8 +80,11 @@ function recordVariant(
 }
 
 function preferredVariant(variants: Map<string, TextVariant>): string {
-  return [...variants.values()]
-    .sort((a, b) => b.count - a.count || b.latestAt - a.latestAt)[0]?.display ?? '';
+  return (
+    [...variants.values()].sort(
+      (a, b) => b.count - a.count || b.latestAt - a.latestAt,
+    )[0]?.display ?? ''
+  );
 }
 
 export function aggregateExpenseItems(
@@ -106,7 +114,8 @@ export function aggregateExpenseItems(
 
     recordVariant(group.itemNames, itemName, itemName, createdAt);
     recordVariant(group.units, unit, unit, createdAt);
-    const variantsForUnit = unitVariants.get(unitKey) ?? new Map<string, TextVariant>();
+    const variantsForUnit =
+      unitVariants.get(unitKey) ?? new Map<string, TextVariant>();
     recordVariant(variantsForUnit, unit, unit, createdAt);
     unitVariants.set(unitKey, variantsForUnit);
     group.quantity += item.quantity;
@@ -129,7 +138,8 @@ export function aggregateExpenseItems(
       quantity: group.quantity,
       amount: group.amount,
       expenseCount: group.expenseIds.size,
-      avgUnitPrice: group.quantity > 0 ? Math.round(group.amount / group.quantity) : 0,
+      avgUnitPrice:
+        group.quantity > 0 ? Math.round(group.amount / group.quantity) : 0,
     }))
     .sort(
       (a, b) =>
@@ -156,13 +166,20 @@ export function aggregateExpenseItems(
   const units = [...unitVariants.entries()]
     .map(([key, variants]) => ({
       key,
-      count: [...variants.values()].reduce((sum, variant) => sum + variant.count, 0),
-      latestAt: Math.max(...[...variants.values()].map((variant) => variant.latestAt)),
+      count: [...variants.values()].reduce(
+        (sum, variant) => sum + variant.count,
+        0,
+      ),
+      latestAt: Math.max(
+        ...[...variants.values()].map((variant) => variant.latestAt),
+      ),
       display: preferredVariant(variants),
     }))
     .sort(
       (a, b) =>
-        b.count - a.count || b.latestAt - a.latestAt || a.key.localeCompare(b.key, 'id-ID'),
+        b.count - a.count ||
+        b.latestAt - a.latestAt ||
+        a.key.localeCompare(b.key, 'id-ID'),
     )
     .map((unit) => unit.display);
 

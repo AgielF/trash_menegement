@@ -102,6 +102,10 @@ export class ReportsService {
             { method: 'tunai' },
             { method: { not: 'tunai' }, verificationStatus: 'terverifikasi' },
           ],
+          // Hanya record yang sudah divalidasi admin / legacy.
+          record: {
+            OR: [{ validationStatus: 'diterima' }, { validationStatus: 'legacy' }],
+          },
         },
         select: {
           amount: true,
@@ -215,8 +219,11 @@ export class ReportsService {
         where: {
           method: 'tunai',
           voidedAt: null,
-          // Rincian asal dana; exclude rumah yang di-soft-delete.
-          record: { house: { deletedAt: null } },
+          // Hanya validated/legacy + exclude rumah di-soft-delete.
+          record: {
+            OR: [{ validationStatus: 'diterima' }, { validationStatus: 'legacy' }],
+            house: { deletedAt: null },
+          },
         },
         include: {
           record: {

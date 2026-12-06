@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PickupsService } from './pickups.service';
+import { STORAGE_SERVICE } from '../../common/storage/storage.service';
 
 describe('PickupsService', () => {
   let service: PickupsService;
@@ -15,14 +16,22 @@ describe('PickupsService', () => {
     prisma = {
       $transaction: jest.fn(),
       pickupRecord: { findUnique: jest.fn(), update: jest.fn() },
-      house: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
+      house: {
+        findUnique: jest.fn(),
+        updateMany: jest.fn(),
+        update: jest.fn(),
+      },
       pickupSkip: { upsert: jest.fn() },
     };
     prisma.$transaction.mockImplementation(
       (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
     );
     const module: TestingModule = await Test.createTestingModule({
-      providers: [PickupsService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        PickupsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: STORAGE_SERVICE, useValue: { put: jest.fn(), getStream: jest.fn(), exists: jest.fn(), delete: jest.fn() } },
+      ],
     }).compile();
 
     service = module.get<PickupsService>(PickupsService);
@@ -80,9 +89,14 @@ describe('PickupsService', () => {
       pickupStatus: 'belum_diambil',
       collectorId: 'collector-1',
     });
-    prisma.house.findUnique.mockResolvedValue({ id: 'house-1', collectorId: null });
+    prisma.house.findUnique.mockResolvedValue({
+      id: 'house-1',
+      collectorId: null,
+    });
 
-    await service.skipRecord('record-1', 'collector-1', { reason: 'Jalan tertutup' });
+    await service.skipRecord('record-1', 'collector-1', {
+      reason: 'Jalan tertutup',
+    });
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.house.updateMany).toHaveBeenCalledWith({
@@ -91,7 +105,12 @@ describe('PickupsService', () => {
     });
     expect(prisma.pickupSkip.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { recordId_skipDate: { recordId: 'record-1', skipDate: expect.any(Date) } },
+        where: {
+          recordId_skipDate: {
+            recordId: 'record-1',
+            skipDate: expect.any(Date),
+          },
+        },
         create: expect.objectContaining({
           recordId: 'record-1',
           reason: 'Jalan tertutup',

@@ -1,8 +1,10 @@
 import {
   Injectable,
+  Inject,
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  StreamableFile,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -14,12 +16,21 @@ import {
 } from '../../common/utils/wib-date.util';
 import { RecordPickupDto } from './dto/record-pickup.dto';
 import { SkipRecordDto } from './dto/skip-record.dto';
+import { createHash } from 'node:crypto';
+import {
+  STORAGE_SERVICE,
+  type StorageService,
+} from '../../common/storage/storage.service';
+import type { AuthenticatedUser } from '../auth/jwt.strategy';
 
 const FEE_PER_SACK = 5000;
 
 @Injectable()
 export class PickupsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(STORAGE_SERVICE) private readonly storage: StorageService,
+  ) {}
 
   /**
    * F5 — Mulai ambil sampah.
@@ -69,7 +80,9 @@ export class PickupsService {
           },
         });
         await tx.pickupRecord.upsert({
-          where: { houseId_dueDate: { houseId: house.id, dueDate: scheduledDueDate } },
+          where: {
+            houseId_dueDate: { houseId: house.id, dueDate: scheduledDueDate },
+          },
           create: {
             houseId: house.id,
             collectorId,
@@ -130,7 +143,8 @@ export class PickupsService {
       }
       if (
         house.collectorId !== null &&
-        (house.collectorId !== collectorId || record.collectorId !== collectorId)
+        (house.collectorId !== collectorId ||
+          record.collectorId !== collectorId)
       ) {
         throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
       }
@@ -145,7 +159,9 @@ export class PickupsService {
         select: { collectorId: true },
       });
       if (currentHouse?.collectorId !== collectorId) {
-        throw new ForbiddenException('Rumah ini ditugaskan kepada petugas lain');
+        throw new ForbiddenException(
+          'Rumah ini ditugaskan kepada petugas lain',
+        );
       }
 
       const updatedRecord = await tx.pickupRecord.update({
@@ -206,7 +222,9 @@ export class PickupsService {
         throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
       }
       if (record.pickupStatus === 'sudah_diambil') {
-        throw new BadRequestException('Rumah sudah diambil, tidak bisa di-skip');
+        throw new BadRequestException(
+          'Rumah sudah diambil, tidak bisa di-skip',
+        );
       }
       // Petugas otomatis menjadi collectorId bila rumah belum punya petugas.
       if (house !== null && houseCollector === null) {
@@ -278,52 +296,77 @@ export class PickupsService {
         ? { houseId: { notIn: [...postponedHouseIds] } }
         : {};
 
-    const [collectedToday, pending, bags, money, paymentRows] = await Promise.all([
-      this.prisma.pickupRecord.count({
-        where: {
-          collectorId,
-          pickupStatus: 'sudah_diambil',
-          pickedAt: { gte: start, lt: end },
-        },
-      }),
-      // Exclude records that have admin_adjustment skip or active ScheduleAdjustment for today
-      this.prisma.pickupRecord.count({
-        where: {
-          collectorId,
-          pickupStatus: 'belum_diambil',
-          ...postponedFilter,
-          skips: { none: { skipDate: today, source: 'admin_adjustment' } },
-        },
-      }),
-      this.prisma.pickupRecord.aggregate({
-        _sum: { bagsCount: true },
-        where: {
-          collectorId,
-          pickupStatus: 'sudah_diambil',
-          pickedAt: { gte: start, lt: end },
-        },
-      }),
-      this.prisma.payment.aggregate({
-        _sum: { amount: true },
-        where: activePaymentWhere,
-      }),
-      this.prisma.payment.findMany({
-        where: activePaymentWhere,
-        orderBy: { paidAt: 'desc' },
-        select: {
-          id: true,
-          amount: true,
-          method: true,
-          paidAt: true,
-          receiver: { select: { id: true, fullName: true } },
-          record: {
-            select: {
-              house: { select: { id: true, ownerName: true } },
+    const validatedBagWhere = {
+      OR: [
+        { validationStatus: 'diterima' },
+        { validationStatus: 'legacy' },
+      ],
+    };
+    const [collectedToday, pending, bags, money, paymentRows, menungguValidasi, ditolak] =
+      await Promise.all([
+        this.prisma.pickupRecord.count({
+          where: {
+            collectorId,
+            pickupStatus: 'sudah_diambil',
+            pickedAt: { gte: start, lt: end },
+          },
+        }),
+        // Exclude records that have admin_adjustment skip or active ScheduleAdjustment for today
+        this.prisma.pickupRecord.count({
+          where: {
+            collectorId,
+            pickupStatus: 'belum_diambil',
+            ...postponedFilter,
+            skips: { none: { skipDate: today, source: 'admin_adjustment' } },
+          },
+        }),
+        this.prisma.pickupRecord.aggregate({
+          _sum: { bagsCount: true },
+          where: {
+            collectorId,
+            pickupStatus: 'sudah_diambil',
+            pickedAt: { gte: start, lt: end },
+            // Hanya karung yang sudah divalidasi admin / legacy.
+            ...validatedBagWhere,
+          },
+        }),
+        this.prisma.payment.aggregate({
+          _sum: { amount: true },
+          where: {
+            ...activePaymentWhere,
+            record: {
+              OR: [
+                { validationStatus: 'diterima' },
+                { validationStatus: 'legacy' },
+                { validationStatus: null },
+              ],
             },
           },
-        },
-      }),
-    ]);
+        }),
+        this.prisma.payment.findMany({
+          where: activePaymentWhere,
+          orderBy: { paidAt: 'desc' },
+          select: {
+            id: true,
+            amount: true,
+            method: true,
+            paidAt: true,
+            receiver: { select: { id: true, fullName: true } },
+            record: {
+              select: {
+                house: { select: { id: true, ownerName: true } },
+              },
+            },
+          },
+        }),
+        // Tambahan stats.
+        this.prisma.pickupRecord.count({
+          where: { collectorId, validationStatus: 'menunggu_validasi' },
+        }),
+        this.prisma.pickupRecord.count({
+          where: { collectorId, validationStatus: 'ditolak' },
+        }),
+      ]);
 
     const totalCollected = collectedToday;
     const denominator = totalCollected + pending;
@@ -337,6 +380,9 @@ export class PickupsService {
       progress: Math.round(percentage * 10) / 10,
       totalBags: bags._sum.bagsCount ?? 0,
       totalMoney: money._sum.amount ?? 0,
+      // Tambahan stats transparansi pengambilan.
+      menungguValidasi,
+      ditolak,
       paymentDetails: paymentRows.map(({ record, ...payment }) => ({
         ...payment,
         house: record.house,
@@ -491,7 +537,12 @@ export class PickupsService {
       totalHouses: number;
       isPostponed: boolean;
       reason: string | null;
-      houses: Array<{ id: string; ownerName: string; rt: string; gang: string }>;
+      houses: Array<{
+        id: string;
+        ownerName: string;
+        rt: string;
+        gang: string;
+      }>;
     }>
   > {
     const today = getTodayWib();
@@ -500,7 +551,14 @@ export class PickupsService {
     const [houses, adjustments] = await Promise.all([
       this.prisma.house.findMany({
         where: { collectorId, deletedAt: null, isActive: true },
-        select: { id: true, areaId: true, pickupDay: true, ownerName: true, rt: true, gang: true },
+        select: {
+          id: true,
+          areaId: true,
+          pickupDay: true,
+          ownerName: true,
+          rt: true,
+          gang: true,
+        },
       }),
       this.prisma.scheduleAdjustment.findMany({
         where: {
@@ -522,7 +580,12 @@ export class PickupsService {
         totalHouses: number;
         isPostponed: boolean;
         reason: string | null;
-        houses: Array<{ id: string; ownerName: string; rt: string; gang: string }>;
+        houses: Array<{
+          id: string;
+          ownerName: string;
+          rt: string;
+          gang: string;
+        }>;
       }
     >();
 
@@ -553,7 +616,12 @@ export class PickupsService {
           : null;
 
         const key = `${effectiveDate}|${originalDate ?? ''}`;
-        const houseInfo = { id: house.id, ownerName: house.ownerName, rt: house.rt, gang: house.gang };
+        const houseInfo = {
+          id: house.id,
+          ownerName: house.ownerName,
+          rt: house.rt,
+          gang: house.gang,
+        };
         const existing = grouped.get(key);
         if (existing) {
           existing.totalHouses += 1;
@@ -572,5 +640,87 @@ export class PickupsService {
     }
 
     return [...grouped.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /** Unggah foto submission. Validasi ownership, status, magic bytes, SHA-256. */
+  async uploadSubmissionPhoto(
+    id: string,
+    file: Express.Multer.File | undefined,
+    user: AuthenticatedUser,
+  ) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException('File foto wajib diunggah');
+    }
+    const submission = await this.prisma.pickupSubmission.findUnique({
+      where: { id },
+    });
+    if (!submission) throw new NotFoundException('Submission tidak ditemukan');
+    // Cek submission milik petugas yang login.
+    if (submission.submittedBy !== user.id) {
+      throw new ForbiddenException('Submission ini bukan milik petugas Anda');
+    }
+    // Cek status harus menunggu_foto.
+    if (submission.status !== 'menunggu_foto') {
+      throw new BadRequestException('Status submission bukan menunggu_foto');
+    }
+    // Cek magic bytes: JPEG FF D8 FF atau PNG 89 50 4E 47.
+    const buf = file.buffer;
+    const isJpeg =
+      buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    const isPng =
+      buf.length >= 4 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47;
+    if (!isJpeg && !isPng) {
+      throw new BadRequestException(
+        'Tipe file harus JPEG atau PNG (magic bytes)',
+      );
+    }
+    const mime = isJpeg ? 'image/jpeg' : 'image/png';
+    // Hitung ulang SHA-256 dan cocokkan dengan photoSha256 metadata.
+    const sha256 = createHash('sha256').update(buf).digest('hex');
+    if (submission.photoSha256 !== null && submission.photoSha256 !== sha256) {
+      throw new BadRequestException('Hash foto tidak cocok dengan photoSha256');
+    }
+    // Simpan file via StorageService.
+    const key = `pickups/${submission.recordId}/${id}/${sha256}.${isJpeg ? 'jpg' : 'png'}`;
+    await this.storage.put(key, buf, mime);
+    const updated = await this.prisma.pickupSubmission.update({
+      where: { id },
+      data: {
+        photoKey: key,
+        photoMime: mime,
+        photoSha256: sha256,
+        photoUploadedAt: new Date(),
+        status: 'menunggu_validasi',
+      },
+    });
+    return updated;
+  }
+
+  /** Ambil foto submission. Admin semua; petugas hanya miliknya. */
+  async getSubmissionPhoto(
+    id: string,
+    user: AuthenticatedUser,
+  ): Promise<StreamableFile> {
+    const submission = await this.prisma.pickupSubmission.findUnique({
+      where: { id },
+    });
+    if (!submission) throw new NotFoundException('Submission tidak ditemukan');
+    const isAdmin = user.roles.includes('admin');
+    if (!isAdmin && submission.submittedBy !== user.id) {
+      throw new ForbiddenException('Anda tidak punya akses ke foto ini');
+    }
+    if (submission.photoKey === null)
+      throw new NotFoundException('Foto tidak ditemukan');
+    const exists = await this.storage.exists(submission.photoKey);
+    if (!exists)
+      throw new NotFoundException('Foto tidak ditemukan di penyimpanan');
+    const stream = await this.storage.getStream(submission.photoKey);
+    return new StreamableFile(stream, {
+      type: submission.photoMime ?? 'application/octet-stream',
+    });
   }
 }

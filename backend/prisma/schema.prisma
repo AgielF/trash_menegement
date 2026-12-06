@@ -125,11 +125,47 @@ model PickupRecord {
   skips     PickupSkip[]
   payments  Payment[]
 
+  // Transparansi pengambilan (tahap 1): status validasi + submission aktif.
+  validationStatus    String?  @map("validation_status") // legacy, menunggu_foto, menunggu_validasi, diterima, ditolak
+  currentSubmissionId String?  @unique @map("current_submission_id")
+  currentSubmission   PickupSubmission? @relation("CurrentPickupSubmission", fields: [currentSubmissionId], references: [id], onDelete: SetNull)
+  submissions         PickupSubmission[] @relation("PickupSubmissionRecord")
+
   @@unique([houseId, dueDate])
   @@index([collectorId, pickupStatus, dueDate])
   @@index([collectorId, pickedAt])
   @@index([houseId, pickupStatus])
   @@map("pickup_records")
+}
+
+model PickupSubmission {
+  id              String   @id @default(uuid())
+  recordId        String   @map("record_id")
+  attemptNo       Int      @default(1) @map("attempt_no")
+  declaredBags    Int      @default(0) @map("declared_bags")
+  ratePerBag      Int      @default(5000) @map("rate_per_bag")
+  submittedBy     String   @map("submitted_by")
+  clientCapturedAt DateTime? @map("client_captured_at")
+  photoKey        String?  @map("photo_key")
+  photoMime       String?  @map("photo_mime")
+  photoSha256     String?  @map("photo_sha256")
+  photoUploadedAt DateTime? @map("photo_uploaded_at")
+  status          String   @default("menunggu_validasi") @map("status") // menunggu_foto, menunggu_validasi, diterima, ditolak
+  decidedBy       String?  @map("decided_by")
+  decidedAt       DateTime? @map("decided_at")
+  rejectReason    String?  @map("reject_reason")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  record   PickupRecord @relation("PickupSubmissionRecord", fields: [recordId], references: [id], onDelete: Cascade)
+  // PickupRecord.currentSubmission -> this submission
+  currentFor PickupRecord[] @relation("CurrentPickupSubmission")
+
+  @@unique([recordId, attemptNo])
+  @@index([recordId])
+  @@index([submittedBy])
+  @@index([status])
+  @@map("pickup_submissions")
 }
 
 model PickupSkip {
