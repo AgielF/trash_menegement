@@ -1,8 +1,10 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
+import { doubleCsrfProtection } from './csrf.config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -17,6 +19,9 @@ async function bootstrap() {
       : ['http://localhost:5173'],
     credentials: true,
   });
+
+  app.use(cookieParser());
+  app.use(doubleCsrfProtection);
 
   app.useGlobalPipes(
     new ValidationPipe({

@@ -2,8 +2,7 @@ import { useState } from 'react'
 import illustration from '@/assets/images/ilust_register.png'
 import { Button } from '@/shared/components/ui/Button'
 import { TextField } from '@/shared/components/ui/TextField'
-import { ApiError } from '@/shared/api/http'
-import { useAuthStore } from './store'
+import { ApiError, getCsrfToken } from '@/shared/api/http'
 import { postLogin } from './api'
 import { loginSchema } from './schemas'
 import { AuthShell } from './AuthShell'
@@ -22,7 +21,6 @@ export function LoginPage(): React.ReactElement {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const setSession = useAuthStore((s) => s.setSession)
 
   async function submit(): Promise<void> {
     setFormError(null)
@@ -39,8 +37,8 @@ export function LoginPage(): React.ReactElement {
     setFieldErrors({})
     setLoading(true)
     try {
-      const response = await postLogin(parsed.data)
-      setSession(response.access_token, response.user)
+      await getCsrfToken()
+      await postLogin(parsed.data)
       void navigate(APP_PATHS.home)
     } catch (error) {
       setFormError(

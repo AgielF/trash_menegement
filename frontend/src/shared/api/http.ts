@@ -1,5 +1,5 @@
 import axios, { type AxiosRequestConfig } from 'axios'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { env } from '@/config/env'
 import { showGlobalToast } from '@/shared/components/ui/toast-constants'
 
@@ -15,14 +15,12 @@ export class ApiError extends Error {
 }
 
 interface HttpHooks {
-  getToken: () => string | null
   onUnauthorized: () => void
   /** Request auth (login/register) tidak memicu onUnauthorized. */
   isAuthRequest: (url: string) => boolean
 }
 
 let hooks: HttpHooks = {
-  getToken: () => null,
   onUnauthorized: () => undefined,
   isAuthRequest: () => false,
 }
@@ -32,11 +30,35 @@ export function configureHttp(next: HttpHooks): void {
   hooks = next
 }
 
-export const http = axios.create({ baseURL: env.VITE_API_URL, timeout: 15_000 })
+const CSRF_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+const CSRF_HEADER = 'X-CSRF-Token'
+const csrfResponseSchema = z.object({ csrfToken: z.string().min(1) })
 
-http.interceptors.request.use((config) => {
-  const token = hooks.getToken()
-  if (token) config.headers.set('Authorization', `Bearer ${token}`)
+let csrfToken: string | null = null
+
+/** Ambil token CSRF dari backend; cache hanya di memory, bukan localStorage. */
+export async function getCsrfToken(): Promise<string> {
+  const response = await request({ method: 'GET', url: '/auth/csrf' }, csrfResponseSchema)
+  csrfToken = response.csrfToken
+  return csrfToken
+}
+
+export function clearCsrfToken(): void {
+  csrfToken = null
+}
+
+export const http = axios.create({
+  baseURL: env.VITE_API_URL,
+  timeout: 15_000,
+  withCredentials: true,
+})
+
+http.interceptors.request.use(async (config) => {
+  const method = config.method?.toUpperCase() ?? 'GET'
+  if (CSRF_METHODS.has(method)) {
+    const token = csrfToken ?? (await getCsrfToken())
+    config.headers.set(CSRF_HEADER, token)
+  }
   return config
 })
 
@@ -47,7 +69,10 @@ http.interceptors.response.use(undefined, (error: unknown) => {
     )
   }
   const status = error.response?.status ?? null
-  if (status === 401 && !hooks.isAuthRequest(error.config?.url ?? '')) hooks.onUnauthorized()
+  if (status === 401) {
+    csrfToken = null
+    if (!hooks.isAuthRequest(error.config?.url ?? '')) hooks.onUnauthorized()
+  }
   const data: unknown = error.response?.data
   const rawMessage: unknown =
     typeof data === 'object' && data !== null && 'message' in data

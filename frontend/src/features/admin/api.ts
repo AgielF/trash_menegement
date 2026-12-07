@@ -470,7 +470,7 @@ export async function rejectValidation(id: string, reason: string): Promise<Pick
   return result
 }
 
-/** Foto submission dengan Authorization Bearer (axios blob). */
+/** Foto submission (axios blob; auth memakai HttpOnly cookie; GET tidak butuh CSRF). */
 export async function fetchSubmissionPhotoBlob(id: string): Promise<string> {
   const response = await http.get<Blob>(`/pickups/submissions/${id}/photo`, {
     responseType: 'blob',

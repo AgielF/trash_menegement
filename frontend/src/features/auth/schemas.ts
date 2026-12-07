@@ -30,13 +30,21 @@ export const registerSchema = z
     message: 'Konfirmasi password tidak sama',
   })
 
+export const authMeResponseSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  roles: z.array(z.string()),
+  fullName: z.string().optional(),
+  status: z.string().optional(),
+})
+
 export const loginResponseSchema = z.object({
-  access_token: z.string().min(1),
   user: sessionUserSchema,
 })
 
 export const registerResponseSchema = z.object({ message: z.string() })
 
+export type AuthMeResponse = z.infer<typeof authMeResponseSchema>
 export type LoginResponse = z.infer<typeof loginResponseSchema>
 export type RegisterResponse = z.infer<typeof registerResponseSchema>
-export type SessionUser = LoginResponse['user']
+export type SessionUser = z.infer<typeof sessionUserSchema>

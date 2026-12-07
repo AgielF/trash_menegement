@@ -67,8 +67,8 @@ export function BerandaPage(): React.ReactElement {
     await sync()
   }
 
-  function onLogout(): void {
-    logout({ force: true })
+  async function onLogout(): Promise<void> {
+    await logout({ force: true })
   }
 
   const progressPercent =
@@ -97,7 +97,9 @@ export function BerandaPage(): React.ReactElement {
             <Logo />
             <button
               type="button"
-              onClick={onLogout}
+              onClick={() => {
+                void onLogout()
+              }}
               aria-label="Keluar"
               title="Keluar"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-brand"

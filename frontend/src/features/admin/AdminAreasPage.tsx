@@ -71,8 +71,8 @@ export function AdminAreasPage(): React.ReactElement {
     fetchAreasAndCollectors()
   }, [fetchAreasAndCollectors, refreshVersion])
 
-  function onLogout(): void {
-    logout({ force: true })
+  async function onLogout(): Promise<void> {
+    await logout({ force: true })
     void navigate(APP_PATHS.login)
   }
 
@@ -211,7 +211,7 @@ export function AdminAreasPage(): React.ReactElement {
             <button
               type="button"
               onClick={() => {
-                onLogout()
+                void onLogout()
               }}
               aria-label="Keluar"
               title="Keluar"

@@ -1,43 +1,46 @@
 import { create } from 'zustand'
 import { z } from 'zod'
-import { getItem, removeItem, setItem } from '@/shared/lib/storage'
+import { clearCsrfToken, http } from '@/shared/api/http'
+import { getItem, removeItem, removeLegacyAuthToken, setItem } from '@/shared/lib/storage'
 import type { SessionUser } from './schemas'
 import { sessionUserSchema } from './schemas'
 
-/**
- * Sesi tersimpan di localStorage terpusat (D1: risiko diterima sementara,
- * playbook bagian 5). Baca selalu lewat skema karena storage = data dari luar.
- */
-const tokenSchema = z.string().min(1)
-
+/** Sesi lokal hanya cache non-secret + flag; JWT hanya ada di HttpOnly cookie server. */
 interface AuthState {
-  token: string | null
   user: SessionUser | null
+  isAuthenticated: boolean
   isReady: boolean
   hydrate: () => void
-  setSession: (token: string, user: SessionUser) => void
-  logout: (options?: { force?: boolean }) => void
+  setSession: (user: SessionUser) => void
+  logout: (options?: { force?: boolean }) => Promise<void>
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
-  token: null,
   user: null,
+  isAuthenticated: false,
   isReady: false,
   hydrate: () => {
-    const token = getItem('authToken', tokenSchema)
+    removeLegacyAuthToken()
     const user = getItem('user', sessionUserSchema)
-    set({ token, user, isReady: true })
+    const isAuthenticated = getItem('isAuthenticated', z.boolean()) ?? false
+    set({ user, isAuthenticated, isReady: true })
   },
-  setSession: (token, user) => {
-    setItem('authToken', token)
+  setSession: (user) => {
+    clearCsrfToken()
     setItem('user', user)
-    set({ token, user })
+    setItem('isAuthenticated', true)
+    set({ user, isAuthenticated: true })
   },
-  logout: () => {
-    // NOTE(Iris 4): aturan "jangan logout saat outbox berisi" diaktifkan
-    // bersama features/sync — cek antrean dipindah ke syncStore.
-    removeItem('authToken')
-    removeItem('user')
-    set({ token: null, user: null })
+  logout: async () => {
+    try {
+      await http.request({ method: 'POST', url: '/auth/logout' })
+    } catch {
+      // Logout lokal tetap dibersihkan; server clearCookie dicoba sebelum state dihapus.
+    } finally {
+      clearCsrfToken()
+      removeItem('user')
+      removeItem('isAuthenticated')
+      set({ user: null, isAuthenticated: false })
+    }
   },
 }))

@@ -4,12 +4,11 @@ import type { z } from 'zod'
  * Penembolokan penyimpanan web terpusat.
  *
  * DILARANG memanggil localStorage/sessionStorage langsung di mana pun selain
- * file ini (diterapkan ESLint, playbook 3.4). Token token sesi disimpan di sini —
- * risiko diterima sementara (D1, playbook bagian 5).
+ * file ini (diterapkan ESLint, playbook 3.4). Hanya data non-secret disimpan di sini.
  */
 
 const KEYS = {
-  authToken: 'bersihku.auth.token',
+  isAuthenticated: 'bersihku.auth.isAuthenticated',
   user: 'bersihku.auth.user',
 } as const
 export type StorageKey = keyof typeof KEYS
@@ -40,4 +39,9 @@ export function setItem(key: StorageKey, value: unknown): void {
 
 export function removeItem(key: StorageKey): void {
   getStorage().removeItem(KEYS[key])
+}
+
+/** Bersihkan token JWT lama dari migrasi localStorage; tidak pernah dibaca/dikirim. */
+export function removeLegacyAuthToken(): void {
+  getStorage().removeItem('bersihku.auth.token')
 }
