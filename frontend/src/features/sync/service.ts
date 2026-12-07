@@ -1,4 +1,5 @@
 import { request } from '@/shared/api/http'
+import { invalidateCache } from '@/shared/api/requestCache'
 import { db } from '@/shared/db/db'
 import type { OutboxItem } from '@/shared/db/db'
 import { useAuthStore } from '@/features/auth/store'
@@ -6,9 +7,9 @@ import { pushResponseSchema, type PushResponse } from './schemas'
 import { pullOnce, hasPendingLocalChange, cleanupInvalidLocalPickups } from './pull'
 import { pushOnce } from './push'
 import { uploadPendingSubmissions } from './upload-worker'
-import { setSync } from './sync-state'
+import { setSync, useSyncStore } from './sync-state'
 
-export { useSyncStore } from './sync-state'
+export { useSyncStore }
 export { cleanupInvalidLocalPickups }
 
 /**
@@ -27,9 +28,13 @@ let uploadWorkerInFlight: Promise<void> | null = null
 export function runPull(): Promise<void> {
   // In-flight guard: pemanggilan paralel berbagi satu promise; tidak memicu request baru.
   if (pullInFlight !== null) return pullInFlight
-  pullInFlight = pullOnce().finally(() => {
-    pullInFlight = null
-  })
+  pullInFlight = pullOnce()
+    .then(() => {
+      if (useSyncStore.getState().lastError === null) invalidateCache('/pickups/')
+    })
+    .finally(() => {
+      pullInFlight = null
+    })
   return pullInFlight
 }
 

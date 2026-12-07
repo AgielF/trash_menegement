@@ -124,6 +124,17 @@ export class PickupsScheduleService {
         skips: { none: { skipDate: today, source: 'admin_adjustment' } },
       },
       include: {
+        currentSubmission: {
+          select: {
+            id: true,
+            attemptNo: true,
+            declaredBags: true,
+            status: true,
+            rejectReason: true,
+            photoSha256: true,
+            clientCapturedAt: true,
+          },
+        },
         house: {
           select: {
             id: true,

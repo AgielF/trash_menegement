@@ -19,6 +19,8 @@ import { ReportsModule } from './modules/reports/reports.module';
 import { AreasModule } from './modules/areas/areas.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 
+const isTestEnv = process.env.NODE_ENV === 'test';
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -27,7 +29,7 @@ import { SchedulesModule } from './modules/schedules/schedules.module';
     ThrottlerModule.forRoot([
       {
         ttl: 60_000,
-        limit: Number(process.env.THROTTLE_LIMIT ?? 10),
+        limit: isTestEnv ? 1000 : Number(process.env.THROTTLE_LIMIT ?? 10),
       },
     ]),
     PrismaModule,
