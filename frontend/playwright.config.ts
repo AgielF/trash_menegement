@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'cd ../backend && npx prisma migrate deploy && npx ts-node prisma/seed.ts && npm run start:dev',
+        'cd ../backend && npx prisma migrate deploy && npx prisma db seed && npm run start:dev',
       url: 'http://localhost:3000',
       reuseExistingServer: false,
       env: {

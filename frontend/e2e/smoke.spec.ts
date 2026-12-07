@@ -74,7 +74,7 @@ test.describe('login + alur dalam app (butuh env creds)', () => {
     const profilLink = page.getByRole('link', { name: 'Profil' })
     for (let round = 0; round < 4; round += 1) {
       await profilLink.click()
-      await expect(page.getByRole('button', { name: /Log out|gout/i })).toBeVisible()
+      await expect(page.getByRole('button', { name: /Keluar|Log out|Logout/i })).toBeVisible()
     }
 
     const additions = getSeen().length - apiGetsBeranda
