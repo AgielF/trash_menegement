@@ -5,18 +5,8 @@ import { showGlobalToast } from '@/shared/components/ui/toast-constants'
 import { useAuthStore } from '@/features/auth/store'
 import { setSync } from './sync-state'
 
-/** Error karena ID tidak ditemukan di server (stale ID, mis. setelah re-seed DB). */
-function isStaleIdError(error: ApiError): boolean {
-  return error.status === 404 || error.status === 422
-}
-
 /** Keluarkan satu item outbox; return true bila perlu berhenti (jaringan/gagal-tetap). */
 export async function flushOne(item: OutboxItem): Promise<boolean> {
-  if (item.status === 'failed') {
-    // Item gagal lama tidak boleh nyangkut: keluarkan dari outbox.
-    await db.outbox.delete(item.clientRef)
-    return false
-  }
   try {
     await db.outbox.update(item.clientRef, { status: 'sending' })
     await http.request({ method: item.method, url: item.url, data: item.body })
@@ -24,20 +14,30 @@ export async function flushOne(item: OutboxItem): Promise<boolean> {
     return false // lanjut ke item berikutnya
   } catch (error: unknown) {
     if (error instanceof ApiError && error.status !== null) {
-      // ID basi (data rumah/pengambilan sudah tidak ada, mis. DB di-reset):
-      // tidak akan pernah bisa disinkronkan → keluarkan dari outbox + beri tahu.
-      if (isStaleIdError(error)) {
+      const status = error.status
+
+      // Auth, CSRF, rate limit, dan server error bersifat sementara:
+      // pertahankan data offline; hentikan proses; coba lagi pada sinkron berikutnya.
+      if (status === 401 || status === 403 || status === 429 || status >= 500) {
+        const message = `Sinkronisasi tertunda (Error ${status.toString()}): ${error.message}`
+        setSync({ lastError: message })
+        showGlobalToast(message, 'warning')
+        return true
+      }
+
+      // Hanya data cacat / ID basi (400, 404) yang boleh dibuang.
+      if (status === 400 || status === 404) {
         await db.outbox.delete(item.clientRef)
         setSync({ lastError: `Gagal Sinkronisasi: ${error.message}` })
         showGlobalToast(`Gagal sinkronisasi: ${error.message}`, 'error')
         return false
       }
-      // Galat bisnis/konflik lain (mis. 403/400): JANGAN biarkan nyangkut;
-      // keluarkan dari outbox + tampilkan error; runPull tidak menimpa diam-diam.
-      await db.outbox.delete(item.clientRef)
-      setSync({ lastError: `Gagal Sinkronisasi: ${error.message}` })
-      showGlobalToast(`Gagal sinkronisasi: ${error.message}`, 'error')
-      return false
+
+      // Status HTTP lain jangan menghapus data; hentikan proses agar tidak diam-diam hilang.
+      const message = `Sinkronisasi tertunda (Error ${status.toString()}): ${error.message}`
+      setSync({ lastError: message })
+      showGlobalToast(message, 'warning')
+      return true
     }
     // Jaringan bermasalah: berhenti di item ini, coba lagi nanti.
     return true
@@ -49,14 +49,9 @@ export async function pushOnce(): Promise<void> {
   try {
     const userId = useAuthStore.getState().user?.id
     if (userId === undefined) return
-    // Bersihkan antrean 'failed' lama (mis. konflik sebelumnya) supaya tidak nyangkut.
     const userItems = await db.outbox.where('userId').equals(userId).toArray()
-    const failedKeys = userItems
-      .filter((item) => item.status === 'failed')
-      .map((item) => item.clientRef)
-    await db.outbox.bulkDelete(failedKeys)
     const items = userItems
-      .filter((item) => item.status !== 'failed' && item.url !== '/sync/push')
+      .filter((item) => item.url !== '/sync/push')
       .sort((left, right) => left.createdAt - right.createdAt)
     for (const item of items) {
       const shouldStop = await flushOne(item)

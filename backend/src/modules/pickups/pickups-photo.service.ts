@@ -6,6 +6,7 @@ import {
   StreamableFile,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 import type { StorageService } from '../../common/storage/storage.service';
 import type { AuthenticatedUser } from '../auth/jwt.strategy';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -17,7 +18,7 @@ export class PickupsPhotoService {
     private readonly storage: StorageService,
   ) {}
 
-  /** Unggah foto submission. Validasi ownership, status, magic bytes, SHA-256. */
+  /** Unggah foto submission. Validasi ownership, status, magic bytes, SHA-256; output dibersihkan Sharp. */
   async uploadSubmissionPhoto(
     id: string,
     file: Express.Multer.File | undefined,
@@ -49,8 +50,7 @@ export class PickupsPhotoService {
         'Tipe file harus JPEG atau PNG (magic bytes)',
       );
     }
-    const mime = isJpeg ? 'image/jpeg' : 'image/png';
-    // Hitung ulang SHA-256 dan cocokkan dengan photoSha256 metadata.
+    // Hitung ulang SHA-256 asli dan cocokkan dengan photoSha256 metadata SEBELUM re-encoding.
     const sha256 = createHash('sha256').update(buf).digest('hex');
     // Respons sukses yang hilang tidak boleh membuat retry identik gagal.
     if (
@@ -73,14 +73,25 @@ export class PickupsPhotoService {
     if (submission.photoSha256 !== null && submission.photoSha256 !== sha256) {
       throw new BadRequestException('Hash foto tidak cocok dengan photoSha256');
     }
+
+    // RE-ENCODE: paksa JPEG bersih; Sharp menghapus metadata + payload tersembunyi.
+    let processedBuffer: Buffer;
+    try {
+      processedBuffer = await sharp(buf)
+        .jpeg({ quality: 80, mozjpeg: true })
+        .toBuffer();
+    } catch {
+      throw new BadRequestException('File gambar tidak valid atau rusak');
+    }
+
     // Simpan file via StorageService.
-    const key = `pickups/${submission.recordId}/${id}/${sha256}.${isJpeg ? 'jpg' : 'png'}`;
-    await this.storage.put(key, buf, mime);
+    const key = `pickups/${submission.recordId}/${id}/${sha256}.jpg`;
+    await this.storage.put(key, processedBuffer, 'image/jpeg');
     const updated = await this.prisma.pickupSubmission.update({
       where: { id },
       data: {
         photoKey: key,
-        photoMime: mime,
+        photoMime: 'image/jpeg',
         photoSha256: sha256,
         photoUploadedAt: new Date(),
         status: 'menunggu_validasi',
