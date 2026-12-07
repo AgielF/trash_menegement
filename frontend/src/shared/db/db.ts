@@ -90,6 +90,7 @@ export interface SessionRow {
 /** Submission pengambilan beserta foto lokal yang menunggu unggahan. */
 export interface SubmissionRow {
   id: string
+  userId: string
   recordId: string
   status: 'menunggu_unggah' | 'menunggu_foto' | 'menunggu_validasi' | 'diterima' | 'ditolak'
   attemptNo: number
@@ -161,6 +162,10 @@ class BersihkuDB extends Dexie {
       outbox: 'clientRef, status, createdAt, userId',
       meta: 'key',
       submissions: 'id, recordId, status, attemptNo, photoSha256',
+    })
+    this.version(4).stores({
+      outbox: 'clientRef, status, createdAt, userId',
+      submissions: 'id, recordId, status, attemptNo, photoSha256, userId',
     })
   }
 }

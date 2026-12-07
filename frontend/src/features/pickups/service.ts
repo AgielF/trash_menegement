@@ -211,6 +211,8 @@ export async function savePickupWithSubmission(
         0,
       ),
     ) + 1
+  const userId = useAuthStore.getState().user?.id
+  if (userId === undefined) throw new Error('Sesi pengguna diperlukan untuk antrean offline.')
   const submissionId = newId()
   const updated: PickupRow = {
     ...record,
@@ -234,6 +236,7 @@ export async function savePickupWithSubmission(
   }
   const submission: SubmissionRow = {
     id: submissionId,
+    userId,
     recordId: record.id,
     status: 'menunggu_unggah',
     attemptNo,
@@ -268,8 +271,6 @@ export async function savePickupWithSubmission(
       },
     ],
   }
-  const userId = useAuthStore.getState().user?.id
-  if (userId === undefined) throw new Error('Sesi pengguna diperlukan untuk antrean offline.')
   await db.transaction('rw', db.pickups, db.submissions, db.outbox, async () => {
     await db.pickups.put(updated)
     await db.submissions.put(submission)

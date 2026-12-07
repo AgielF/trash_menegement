@@ -58,6 +58,7 @@ async function pullOnce(): Promise<void> {
   // Jika sebelumnya ada error sinkronisasi, JANGAN diam-diam menimpa status UI.
   if (useSyncStore.getState().lastError !== null) return
   try {
+    const userId = useAuthStore.getState().user?.id
     const stored = await db.meta.get(LAST_SYNC_KEY)
     const response = await request(
       {
@@ -109,20 +110,33 @@ async function pullOnce(): Promise<void> {
           ) {
             continue
           }
+
           if (pickup.currentSubmission !== undefined && pickup.currentSubmission !== null) {
             const currentSubmission = pickup.currentSubmission
-            const localSubmission = await db.submissions.get(currentSubmission.id)
-            await db.submissions.put({
-              ...localSubmission,
-              id: currentSubmission.id,
-              recordId: pickup.id,
-              attemptNo: currentSubmission.attemptNo,
-              declaredBags: currentSubmission.declaredBags,
-              status: currentSubmission.status,
-              clientCapturedAt: currentSubmission.clientCapturedAt ?? null,
-              photoSha256: currentSubmission.photoSha256 ?? null,
-              rejectReason: currentSubmission.rejectReason,
-            })
+
+            const localSubmission: SubmissionRow | undefined = await db.submissions.get(
+              currentSubmission.id,
+            )
+            const storedUserId: unknown = localSubmission?.userId
+            const localUserId = typeof storedUserId === 'string' ? storedUserId : undefined
+            const submissionUserId = userId ?? localUserId
+
+            if (submissionUserId !== undefined) {
+              const payload: SubmissionRow = {
+                ...(localSubmission ?? {}),
+                id: currentSubmission.id,
+                userId: submissionUserId,
+                recordId: pickup.id,
+                attemptNo: currentSubmission.attemptNo,
+                declaredBags: currentSubmission.declaredBags,
+                status: currentSubmission.status,
+                clientCapturedAt: currentSubmission.clientCapturedAt ?? null,
+                photoSha256: currentSubmission.photoSha256 ?? null,
+                rejectReason: currentSubmission.rejectReason,
+              }
+
+              await db.submissions.put(payload)
+            }
           }
           await db.pickups.put({ ...pickup, house: resolvedHouse })
         }
@@ -336,19 +350,30 @@ export function runUploadWorker(): Promise<void> {
 }
 
 async function uploadPendingSubmissions(): Promise<void> {
-  const pending = await db.submissions.where('status').equals('menunggu_unggah').toArray()
+  const userId = useAuthStore.getState().user?.id
+  if (userId === undefined) return
+
+  const pending = await db.submissions
+    .where('status')
+    .equals('menunggu_unggah')
+    .filter((submission) => submission.userId === userId)
+    .toArray()
   pending.sort((left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0))
 
   for (const submission of pending) {
     try {
-      let current = submission
+      let current: SubmissionRow = submission
       if (current.metadataSynced !== true) {
         const pickup = await db.pickups.get(current.recordId)
         if (pickup === undefined) throw new Error('Data pengambilan lokal tidak ditemukan.')
         if (current.photoSha256 === null || current.clientCapturedAt === null) {
           throw new Error('Metadata foto tidak lengkap untuk diunggah.')
         }
-        const metadataOutbox = await db.outbox.get(current.id)
+        const metadataOutbox = await db.outbox
+          .where('userId')
+          .equals(userId)
+          .filter((item) => item.clientRef === current.id)
+          .first()
         const metadataBody = metadataOutbox?.body ?? buildSubmissionMetadata(pickup, current)
         const response = await request(
           {
@@ -363,7 +388,7 @@ async function uploadPendingSubmissions(): Promise<void> {
         }
         await db.transaction('rw', db.submissions, db.outbox, async () => {
           await db.submissions.update(current.id, { metadataSynced: true })
-          await db.outbox.delete(current.id)
+          if (metadataOutbox !== undefined) await db.outbox.delete(metadataOutbox.clientRef)
         })
         current = { ...current, metadataSynced: true }
       }
@@ -394,13 +419,14 @@ async function uploadPendingSubmissions(): Promise<void> {
         throw new Error('Respons unggah foto tidak cocok dengan submission.')
       }
 
+      const { photoBuffer: _omit, ...completedData } = current
+      void _omit.valueOf()
       const completed: SubmissionRow = {
-        ...current,
+        ...completedData,
         status: 'menunggu_validasi',
         mime: photoMime,
         rejectReason: null,
       }
-      delete completed.photoBuffer
       await db.transaction('rw', db.submissions, db.pickups, async () => {
         await db.submissions.put(completed)
         await db.pickups.update(current.recordId, {
