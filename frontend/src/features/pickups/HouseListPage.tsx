@@ -3,22 +3,17 @@ import type { PickupRow } from '@/shared/db/db'
 import { useAuthStore } from '@/features/auth/store'
 import { fetchMySchedule, todayKey, type MyScheduleDay } from './service'
 import { useHouseList } from './useHouseList'
-import { HouseCard } from './HouseCard'
-import { BackButton } from '@/shared/components/ui/BackButton'
-import { SearchField } from '@/shared/components/ui/SearchField'
-import { useNavigate } from 'react-router-dom'
-import { APP_PATHS } from '@/config/routes'
+import { HouseListAddHouse } from './components/HouseListAddHouse'
+import { HouseListBanner } from './components/HouseListBanner'
+import { HouseListContent } from './components/HouseListContent'
+import { HouseListEmpty } from './components/HouseListEmpty'
+import { HouseListHeader } from './components/HouseListHeader'
+import { HouseListOffline } from './components/HouseListOffline'
 import { SkipModal } from './components/SkipModal'
 import { MyScheduleList } from './components/MyScheduleList'
 import { useToast } from '@/shared/components/ui/toast-constants'
 import { runUploadWorker } from '@/features/sync/service'
-import {
-  formatWibDateLabel,
-  formatWibShortDateLabel,
-  formatWibTime,
-  getWibWeekdayLabel,
-  nowWib,
-} from '@/shared/lib/date'
+import { formatWibShortDateLabel, getWibWeekdayLabel, nowWib } from '@/shared/lib/date'
 import type { ProcessedImage } from './imageProcessor'
 
 /**
@@ -34,7 +29,6 @@ import type { ProcessedImage } from './imageProcessor'
  *   POST /pickups/:id/skip. Keduanya offline-first (Dexie + outbox).
  */
 export function HouseListPage(): React.ReactElement {
-  const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
   const canAddHouse = user?.roles.includes('admin') === true
   const {
@@ -142,90 +136,22 @@ export function HouseListPage(): React.ReactElement {
 
   return (
     <div className="relative min-h-[calc(100dvh-3.5rem)] bg-surface">
-      <header className="rounded-b-3xl bg-brand px-5 pt-3 pb-4">
-        <div className="flex items-center justify-between">
-          <BackButton />
-          <span className="text-[9px] font-bold tracking-wide text-white">BERSIHKU</span>
-        </div>
-        <SearchField
-          value={query}
-          onChange={setQuery}
-          placeholder="CARI..."
-          ariaLabel="Cari rumah"
-          className="mt-2"
-        />
-      </header>
+      <HouseListHeader query={query} onQueryChange={setQuery} />
 
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4">
-        {canAddHouse ? (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                void navigate(APP_PATHS.createHouse)
-              }}
-              className="rounded-full bg-card-green px-5 py-2.5 text-xs font-bold tracking-wide text-white shadow-sm focus-visible:ring-2 focus-visible:ring-action"
-            >
-              + Tambah Rumah
-            </button>
-          </div>
-        ) : null}
+        {canAddHouse ? <HouseListAddHouse /> : null}
 
         {/* Banner Kuning Penundaan Jadwal */}
-        {isPostponed ? (
-          <div
-            role="status"
-            className="rounded-2xl border border-yellow-400 bg-yellow-100 p-4 text-yellow-800 shadow-sm"
-          >
-            <div className="flex items-start gap-2.5">
-              <span className="text-base" aria-hidden="true">
-                ⚠️
-              </span>
-              <div className="flex-1">
-                <p className="text-xs font-bold text-yellow-800">
-                  Pengambilan sampah ditunda hari ini. Alasan:{' '}
-                  {postponedReason !== null && postponedReason !== ''
-                    ? postponedReason
-                    : 'Penundaan jadwal oleh admin'}
-                </p>
-                <p className="mt-0.5 text-[11px] text-yellow-800">
-                  {postponedTargetLabel !== null
-                    ? `Dijadwalkan ulang ke ${postponedTargetLabel}. `
-                    : ''}
-                  {adminAdjustments.length > 0
-                    ? `${adminAdjustments.length.toString()} rumah ditunda dan tidak dihitung dalam target hari ini.`
-                    : 'Rumah pada jadwal hari ini tidak dihitung dalam target hari ini.'}
-                </p>
-              </div>
-            </div>
-          </div>
-        ) : rescheduledToToday !== null ? (
-          <div
-            role="status"
-            className="rounded-2xl border border-brand/30 bg-brand/10 p-4 text-neutral-800 shadow-sm"
-          >
-            <p className="text-xs font-bold text-brand">
-              📅 Pengambilan pengganti hari ini
-              {rescheduledFromLabel !== null ? ` (penundaan dari ${rescheduledFromLabel})` : ''}
-            </p>
-            {rescheduledToToday.reason !== null && rescheduledToToday.reason !== '' ? (
-              <p className="mt-0.5 text-[11px] text-neutral-700">
-                Alasan penundaan: {rescheduledToToday.reason}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
+        <HouseListBanner
+          isPostponed={isPostponed}
+          postponedReason={postponedReason}
+          postponedTargetLabel={postponedTargetLabel}
+          adminAdjustmentsCount={adminAdjustments.length}
+          rescheduledToToday={rescheduledToToday}
+          rescheduledFromLabel={rescheduledFromLabel}
+        />
 
-        {offline ? (
-          <p
-            role="status"
-            className="mx-auto w-fit rounded-full bg-white px-4 py-1 text-xs font-medium text-neutral-700 shadow-sm"
-          >
-            {pendingRecordIds.size > 0
-              ? 'Offline — perubahan tersimpan lokal, menunggu sinkron'
-              : 'Mode offline — menampilkan data lokal tersimpan'}
-          </p>
-        ) : null}
+        {offline ? <HouseListOffline pendingSync={pendingRecordIds.size > 0} /> : null}
 
         {/* Jadwal Saya: ringkasan 7 hari ke depan */}
         <MyScheduleList days={scheduleDays} loading={scheduleLoading} />
@@ -235,58 +161,21 @@ export function HouseListPage(): React.ReactElement {
             Memuat…
           </p>
         ) : filtered.length === 0 ? (
-          <p className="text-center text-sm text-neutral-500">
-            {hasTodayPickup ? (
-              'Semua rumah sudah selesai diambil hari ini. Kerja bagus! 🎉'
-            ) : (
-              <>
-                Hari ini bukan jadwal pengambilan sampah. Jadwal Anda berikutnya adalah hari{' '}
-                {nextScheduleLabel ?? '—'}.
-              </>
-            )}
-          </p>
+          <HouseListEmpty hasTodayPickup={hasTodayPickup} nextScheduleLabel={nextScheduleLabel} />
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((row) => {
-              const todaySkip = row.skips.find((skip) => skip.skipDate === today)
-              const skippedToday = todaySkip !== undefined
-              return (
-                <HouseCard
-                  key={row.id}
-                  house={{
-                    id: row.id,
-                    ownerName: row.house.ownerName,
-                    rt: row.house.rt,
-                    gang: row.house.gang,
-                    pickupStatus: row.pickupStatus,
-                    paymentStatus: row.paymentStatus,
-                    validationStatus: row.validationStatus,
-                    rejectReason: row.currentSubmission?.rejectReason,
-                    declaredBags: row.currentSubmission?.declaredBags,
-                    skippedToday,
-                    skipInfo:
-                      todaySkip !== undefined
-                        ? { reason: todaySkip.reason, createdAt: todaySkip.createdAt }
-                        : undefined,
-                    pendingSync: pendingRecordIds.has(row.id),
-                    routeOrder: row.house.routeOrder,
-                    // Tunggakan: dueDate < hari ini, belum diambil, dan rumah memang muncul hari ini.
-                    isOverdue:
-                      row.pickupStatus === 'belum_diambil' &&
-                      row.dueDate.slice(0, 10) < today &&
-                      row.dueDate.slice(0, 10) <= today,
-                  }}
-                  watermarkText={`${formatWibDateLabel(watermarkTime)} ${formatWibTime(watermarkTime)}\n${user?.fullName ?? 'Petugas'}\nRT ${row.house.rt} · ${row.house.ownerName}`}
-                  sacksCount={sacksCount[row.id] ?? 0}
-                  onSacksChange={setSacksForHouse}
-                  onSavePickup={(houseId, jumlahKarung, photo) => {
-                    void handleSavePickup(houseId, jumlahKarung, photo)
-                  }}
-                  onSkip={openSkipDialog}
-                />
-              )
-            })}
-          </div>
+          <HouseListContent
+            rows={filtered}
+            today={today}
+            pendingRecordIds={pendingRecordIds}
+            watermarkTime={watermarkTime}
+            watermarkUserName={user?.fullName ?? 'Petugas'}
+            sacksCount={sacksCount}
+            onSacksChange={setSacksForHouse}
+            onSavePickup={(houseId, jumlahKarung, photo) => {
+              void handleSavePickup(houseId, jumlahKarung, photo)
+            }}
+            onSkip={openSkipDialog}
+          />
         )}
       </main>
 

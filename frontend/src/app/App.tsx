@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Navigate, useRoutes } from 'react-router-dom'
 import { useAuthStore } from '@/features/auth/store'
 import { configureHttp } from '@/shared/api/http'
@@ -45,7 +45,13 @@ export function App(): React.ReactElement {
     return <div className="min-h-dvh bg-surface" aria-busy="true" />
   }
 
-  return <ToastProvider>{routeElement}</ToastProvider>
+  return (
+    <ToastProvider>
+      <Suspense fallback={<div className="p-4 text-center">Memuat halaman...</div>}>
+        {routeElement}
+      </Suspense>
+    </ToastProvider>
+  )
 }
 
 function RouteView({ route }: { route: AppRoute }): React.ReactElement {

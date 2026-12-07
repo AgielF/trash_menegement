@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from 'react'
+import { createElement, lazy, type ReactElement } from 'react'
 import clipboardIcon from '@/assets/images/cicon-clibboard.png'
 import houseIcon from '@/assets/images/icon-rumah-footerbar.png'
 import moneyIcon from '@/assets/images/icon-money-footerbar.png'
@@ -14,25 +14,60 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/store'
-import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage'
-import { AdminHousesPage } from '@/features/admin/AdminHousesPage'
-import { AdminPendingPage } from '@/features/admin/AdminPendingPage'
-import { AdminSettingsPage } from '@/features/admin/AdminSettingsPage'
-import { AdminFinancePage } from '@/features/admin/AdminFinancePage'
-import { AdminValidationsPage } from '@/features/admin/AdminValidationsPage'
-import { ImportPage } from '@/features/admin/ImportPage'
-import { AdminAreasPage } from '@/features/admin/AdminAreasPage'
-import { AdminAreaRoutePage } from '@/features/admin/AdminAreaRoutePage'
-import { AdminSchedulesPage } from '@/features/admin/AdminSchedulesPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RegisterPage } from '@/features/auth/RegisterPage'
-import { KasbonDetailPage } from '@/features/payment/KasbonDetailPage'
-import { KasbonPage } from '@/features/payment/KasbonPage'
-import { UangPage } from '@/features/payment/UangPage'
-import { BerandaPage } from '@/features/pickups/BerandaPage'
-import { HouseListPage } from '@/features/pickups/HouseListPage'
-import { CreateHousePage } from '@/features/houses/CreateHousePage'
 import { Navigate, useParams } from 'react-router-dom'
+
+const KasbonDetailPage = lazy(() =>
+  import('@/features/payment/KasbonDetailPage').then((m) => ({ default: m.KasbonDetailPage })),
+)
+const BerandaPage = lazy(() =>
+  import('@/features/pickups/BerandaPage').then((m) => ({ default: m.BerandaPage })),
+)
+const HouseListPage = lazy(() =>
+  import('@/features/pickups/HouseListPage').then((m) => ({ default: m.HouseListPage })),
+)
+const CreateHousePage = lazy(() =>
+  import('@/features/houses/CreateHousePage').then((m) => ({ default: m.CreateHousePage })),
+)
+const AdminDashboardPage = lazy(() =>
+  import('@/features/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
+)
+const AdminHousesPage = lazy(() =>
+  import('@/features/admin/AdminHousesPage').then((m) => ({ default: m.AdminHousesPage })),
+)
+const AdminPendingPage = lazy(() =>
+  import('@/features/admin/AdminPendingPage').then((m) => ({ default: m.AdminPendingPage })),
+)
+const AdminSettingsPage = lazy(() =>
+  import('@/features/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })),
+)
+const AdminFinancePage = lazy(() =>
+  import('@/features/admin/AdminFinancePage').then((m) => ({ default: m.AdminFinancePage })),
+)
+const AdminValidationsPage = lazy(() =>
+  import('@/features/admin/AdminValidationsPage').then((m) => ({
+    default: m.AdminValidationsPage,
+  })),
+)
+const AdminAreasPage = lazy(() =>
+  import('@/features/admin/AdminAreasPage').then((m) => ({ default: m.AdminAreasPage })),
+)
+const AdminAreaRoutePage = lazy(() =>
+  import('@/features/admin/AdminAreaRoutePage').then((m) => ({ default: m.AdminAreaRoutePage })),
+)
+const AdminSchedulesPage = lazy(() =>
+  import('@/features/admin/AdminSchedulesPage').then((m) => ({ default: m.AdminSchedulesPage })),
+)
+const ImportPage = lazy(() =>
+  import('@/features/admin/ImportPage').then((m) => ({ default: m.ImportPage })),
+)
+const KasbonPage = lazy(() =>
+  import('@/features/payment/KasbonPage').then((m) => ({ default: m.KasbonPage })),
+)
+const UangPage = lazy(() =>
+  import('@/features/payment/UangPage').then((m) => ({ default: m.UangPage })),
+)
 
 export type AppRole = 'admin' | 'collector'
 

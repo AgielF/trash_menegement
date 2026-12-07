@@ -4,13 +4,10 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateScheduleAdjustmentDto } from './dto/create-schedule-adjustment.dto';
-import {
-  getTodayWib,
-  addDaysWib,
-  toWibDateString,
-} from '../../common/utils/wib-date.util';
+import { getTodayWib, toWibDateString } from '../../common/utils/wib-date.util';
 
 @Injectable()
 export class SchedulesService {
@@ -99,7 +96,7 @@ export class SchedulesService {
   }
 
   private async applyAdjustmentToRecords(
-    tx: any,
+    tx: Prisma.TransactionClient,
     scope: string,
     areaId: string | undefined,
     adjustmentId: string,
@@ -108,7 +105,10 @@ export class SchedulesService {
     reasonCategory: string,
     reasonText: string,
   ) {
-    const houseWhere: any = { deletedAt: null, isActive: true };
+    const houseWhere: Prisma.HouseWhereInput = {
+      deletedAt: null,
+      isActive: true,
+    };
     if (scope === 'area' && areaId) {
       houseWhere.areaId = areaId;
     }
@@ -125,7 +125,7 @@ export class SchedulesService {
 
     if (houses.length === 0) return;
 
-    const houseIds = houses.map((h: any) => h.id);
+    const houseIds = houses.map((h) => h.id);
     const reason = `Ditunda admin: ${reasonCategory} - ${reasonText}`;
     const updatedAt = new Date();
 
