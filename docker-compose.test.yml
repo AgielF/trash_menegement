@@ -1,0 +1,17 @@
+services:
+  test_db:
+    image: postgres:15
+    container_name: bersihku_test_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: bersihku_test_db
+    ports:
+      - "5435:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bersihku_test_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
