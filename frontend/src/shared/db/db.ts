@@ -109,6 +109,7 @@ export interface SubmissionRow {
 export interface OutboxItem {
   /** UUID klien; idempotensi permintaan yang bisa ulang (skip = upsert server). */
   clientRef: string
+  userId: string
   method: 'POST' | 'PATCH'
   url: string
   body?: unknown
@@ -149,6 +150,15 @@ class BersihkuDB extends Dexie {
       payments: 'id, recordId, paidAt',
       sessions: '[collectorId+sessionDate]',
       outbox: 'clientRef, status, createdAt',
+      meta: 'key',
+      submissions: 'id, recordId, status, attemptNo, photoSha256',
+    })
+    this.version(3).stores({
+      houses: 'id, collectorId, nextDueDate, isActive',
+      pickups: 'id, houseId, dueDate, [houseId+dueDate]',
+      payments: 'id, recordId, paidAt',
+      sessions: '[collectorId+sessionDate]',
+      outbox: 'clientRef, status, createdAt, userId',
       meta: 'key',
       submissions: 'id, recordId, status, attemptNo, photoSha256',
     })

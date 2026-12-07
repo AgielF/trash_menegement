@@ -119,6 +119,26 @@ describe('PickupsService', () => {
     });
   });
 
+  it('rejects a pickup record owned by another collector when the house is unassigned', async () => {
+    prisma.pickupRecord.findUnique.mockResolvedValue({
+      id: 'record-1',
+      houseId: 'house-1',
+      pickupStatus: 'belum_diambil',
+      collectorId: 'collector-2',
+    });
+    prisma.house.findUnique.mockResolvedValue({
+      id: 'house-1',
+      collectorId: null,
+      nextDueDate: null,
+    });
+
+    await expect(
+      service.recordPickup('record-1', 'collector-1', { sacksCount: 2 }),
+    ).rejects.toThrow('Catatan ini bukan milik petugas Anda');
+    expect(prisma.house.updateMany).not.toHaveBeenCalled();
+    expect(prisma.pickupRecord.update).not.toHaveBeenCalled();
+  });
+
   it('auto-assigns the house and upserts a skip in one transaction', async () => {
     prisma.pickupRecord.findUnique.mockResolvedValue({
       id: 'record-1',
@@ -154,5 +174,24 @@ describe('PickupsService', () => {
         }),
       }),
     );
+  });
+
+  it('rejects a skip for another collector record when the house is unassigned', async () => {
+    prisma.pickupRecord.findUnique.mockResolvedValue({
+      id: 'record-1',
+      houseId: 'house-1',
+      pickupStatus: 'belum_diambil',
+      collectorId: 'collector-2',
+    });
+    prisma.house.findUnique.mockResolvedValue({
+      id: 'house-1',
+      collectorId: null,
+    });
+
+    await expect(
+      service.skipRecord('record-1', 'collector-1', { reason: 'Jalan tertutup' }),
+    ).rejects.toThrow('Catatan ini bukan milik petugas Anda');
+    expect(prisma.house.updateMany).not.toHaveBeenCalled();
+    expect(prisma.pickupSkip.upsert).not.toHaveBeenCalled();
   });
 });

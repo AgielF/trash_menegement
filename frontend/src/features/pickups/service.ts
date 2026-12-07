@@ -3,6 +3,7 @@ import { request } from '@/shared/api/http'
 import { cachedGet, invalidateCache } from '@/shared/api/requestCache'
 import { db, type PickupRow, type SubmissionRow } from '@/shared/db/db'
 import { enqueueOutbox } from '@/features/sync/service'
+import { useAuthStore } from '@/features/auth/store'
 import { newId } from '@/shared/lib/id'
 import { getTodayWib, nowWib, toWibDateString } from '@/shared/lib/date'
 import type { ProcessedImage } from './imageProcessor'
@@ -267,11 +268,14 @@ export async function savePickupWithSubmission(
       },
     ],
   }
+  const userId = useAuthStore.getState().user?.id
+  if (userId === undefined) throw new Error('Sesi pengguna diperlukan untuk antrean offline.')
   await db.transaction('rw', db.pickups, db.submissions, db.outbox, async () => {
     await db.pickups.put(updated)
     await db.submissions.put(submission)
     await db.outbox.put({
       clientRef: submissionId,
+      userId,
       type: 'metadata',
       method: 'POST',
       url: '/sync/push',

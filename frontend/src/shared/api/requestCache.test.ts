@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { ApiError, http } from './http'
 import {
   cachedGet,
+  configureRequestCache,
   invalidateCache,
   isCoolingDown,
   isFresh,
@@ -27,6 +28,22 @@ function spyOnHttp(response: () => Promise<{ data: { a: number } }>): {
 }
 
 describe('lapisan cache GET (anti-429 throttler 10 req/menit)', () => {
+  it('akun berbeda tidak berbagi respons cache', async () => {
+    resetRequestCache()
+    let activeUserId = 'collector-a'
+    configureRequestCache(() => activeUserId)
+    const { spy, calls } = spyOnHttp(() => Promise.resolve({ data: { a: 1 } }))
+    try {
+      await cachedGet({ url: '/private' }, schema, { now: () => T0 })
+      activeUserId = 'collector-b'
+      await cachedGet({ url: '/private' }, schema, { now: () => T0 })
+      expect(calls()).toBe(2)
+    } finally {
+      spy.mockRestore()
+      resetRequestCache()
+    }
+  })
+
   it('entri segar dipakai tanpa memanggil jaringan (dedupe antar-mount)', async () => {
     resetRequestCache()
     const { spy, calls } = spyOnHttp(() => Promise.resolve({ data: { a: 1 } }))

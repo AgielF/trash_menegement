@@ -142,9 +142,8 @@ export class PickupsService {
         );
       }
       if (
-        house.collectorId !== null &&
-        (house.collectorId !== collectorId ||
-          record.collectorId !== collectorId)
+        (house.collectorId !== null && house.collectorId !== collectorId) ||
+        (record.collectorId !== null && record.collectorId !== collectorId)
       ) {
         throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
       }
@@ -218,7 +217,10 @@ export class PickupsService {
         select: { id: true, collectorId: true },
       });
       const houseCollector = house?.collectorId ?? null;
-      if (record.collectorId !== collectorId && houseCollector !== null) {
+      if (
+        (houseCollector !== null && houseCollector !== collectorId) ||
+        (record.collectorId !== null && record.collectorId !== collectorId)
+      ) {
         throw new ForbiddenException('Catatan ini bukan milik petugas Anda');
       }
       if (record.pickupStatus === 'sudah_diambil') {

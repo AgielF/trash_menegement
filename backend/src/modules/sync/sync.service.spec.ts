@@ -6,6 +6,7 @@ describe('SyncService', () => {
   let service: SyncService;
   let prisma: {
     $transaction: jest.Mock;
+    $queryRaw: jest.Mock;
     house: { findUnique: jest.Mock; updateMany: jest.Mock };
     pickupRecord: {
       findUnique: jest.Mock;
@@ -20,6 +21,7 @@ describe('SyncService', () => {
   beforeEach(async () => {
     prisma = {
       $transaction: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([]),
       house: { findUnique: jest.fn(), updateMany: jest.fn() },
       pickupRecord: {
         findUnique: jest.fn(),
@@ -113,9 +115,6 @@ describe('SyncService', () => {
       id: 'record-1',
       collectorId: 'collector-1',
       validationStatus: 'diterima',
-    });
-    prisma.pickupRecord.findUniqueOrThrow.mockResolvedValue({
-      id: 'record-1',
       feeAmount: 5000,
       payments: [{ amount: 2000 }],
     });
@@ -149,11 +148,8 @@ describe('SyncService', () => {
       id: 'record-1',
       collectorId: 'collector-1',
       validationStatus: 'diterima',
-    });
-    prisma.pickupRecord.findUniqueOrThrow.mockResolvedValue({
-      id: 'record-1',
       feeAmount: 5000,
-      payments: [{ amount: 5000 }],
+      payments: [],
     });
     prisma.pickupRecord.update.mockRejectedValue(
       new Error('status update failed'),
@@ -167,6 +163,25 @@ describe('SyncService', () => {
     ).rejects.toThrow('status update failed');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.payment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects offline payments above the remaining balance', async () => {
+    prisma.payment.findUnique.mockResolvedValue(null);
+    prisma.pickupRecord.findUnique.mockResolvedValue({
+      id: 'record-1',
+      collectorId: 'collector-1',
+      validationStatus: 'diterima',
+      feeAmount: 5000,
+      payments: [{ amount: 4000 }],
+    });
+
+    await expect(
+      service.pushOfflineData(
+        { payments: [{ id: 'payment-1', recordId: 'record-1', amount: 2000 }] },
+        'collector-1',
+      ),
+    ).rejects.toThrow('Nominal pembayaran melebihi sisa tagihan');
+    expect(prisma.payment.create).not.toHaveBeenCalled();
   });
 
   it('normalizes stale official bags and fees for a pending submission', async () => {

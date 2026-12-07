@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, useRoutes } from 'react-router-dom'
 import { useAuthStore } from '@/features/auth/store'
 import { configureHttp } from '@/shared/api/http'
+import { configureRequestCache } from '@/shared/api/requestCache'
 import { startSyncTriggers } from '@/features/sync/service'
 import { AppLayout } from './AppLayout'
 import { ToastProvider } from '@/shared/components/ui/Toast'
@@ -19,6 +20,7 @@ function connectHttpToStore(): void {
 }
 
 connectHttpToStore()
+configureRequestCache(() => useAuthStore.getState().user?.id ?? null)
 
 export function App(): React.ReactElement {
   const { hydrate, isReady, user } = useAuthStore()

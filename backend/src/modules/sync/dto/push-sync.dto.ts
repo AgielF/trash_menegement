@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -51,6 +52,7 @@ export class SyncSubmissionPayloadDto {
 
   @IsOptional()
   @IsInt()
+  @Min(0)
   declaredBags?: number;
 
   @IsOptional()
@@ -130,6 +132,7 @@ export class SyncItemDto implements SyncItem {
 
   @IsOptional()
   @IsInt()
+  @Min(1)
   amount?: number;
 
   @IsOptional()

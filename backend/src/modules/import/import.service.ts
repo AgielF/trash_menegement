@@ -65,6 +65,33 @@ function parseDateCell(value: unknown): string | null {
   return excelSerialToIso(Number(text));
 }
 
+/** Tanda tangan biner untuk xlsx/xls; CSV diperiksa ringan (teks, bukan NUL). */
+function hasValidSignature(buffer: Buffer, ext: string): boolean {
+  if (ext === 'xlsx') {
+    // ZIP container: PK\x03\x04
+    return (
+      buffer.length >= 4 &&
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07) &&
+      (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08)
+    );
+  }
+  if (ext === 'xls') {
+    // OLE Compound File: D0 CF 11 E0 A1 B1 1A E1
+    const sig = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+    return buffer.length >= sig.length && sig.every((b, i) => buffer[i] === b);
+  }
+  if (ext === 'csv') {
+    // CSV teks: tidak boleh NUL; cek karakter teks di awal.
+    if (buffer.length === 0) return false;
+    const sample = buffer.subarray(0, 512);
+    if (sample.includes(0)) return false;
+    return true;
+  }
+  return false;
+}
+
 @Injectable()
 export class ImportService {
   constructor(private readonly prisma: PrismaService) {}
@@ -91,6 +118,13 @@ export class ImportService {
       );
     }
 
+    // Tanda tangan file (magic bytes) agar ekstensi palsu tidak lolos.
+    if (!hasValidSignature(file.buffer, ext)) {
+      throw new BadRequestException(
+        'Isi file tidak valid (magic bytes tidak cocok)',
+      );
+    }
+
     let workbook: XLSX.WorkBook;
     try {
       workbook = XLSX.read(file.buffer, { type: 'buffer' });
@@ -103,10 +137,25 @@ export class ImportService {
       throw new BadRequestException('File tidak memiliki sheet');
     }
 
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-      workbook.Sheets[sheetName],
-      { defval: null },
-    );
+    const sheet = workbook.Sheets[sheetName];
+    // Batasi jumlah baris SEBELUM memproses ke memori (anti-DoS).
+    const MAX_ROWS = 1000;
+    const range =
+      sheet && sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null;
+    if (range !== null && range.e.r - range.s.r + 1 > MAX_ROWS + 1) {
+      throw new BadRequestException(
+        `Maksimal ${String(MAX_ROWS)} baris per import`,
+      );
+    }
+
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: null,
+    });
+    if (rows.length > MAX_ROWS) {
+      throw new BadRequestException(
+        `Maksimal ${String(MAX_ROWS)} baris per import`,
+      );
+    }
 
     const previewRows = rows.map((raw, index) =>
       this.buildPreviewRow(raw, index + 1),

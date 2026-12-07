@@ -10,8 +10,13 @@ async function bootstrap() {
   // Keamanan HTTP headers (XSS, clickjacking, dll).
   app.use(helmet());
 
-  // CORS agar frontend React bisa mengakses API.
-  app.enableCors();
+  // CORS agar frontend React bisa mengakses API. Origin dibatasi (default localhost:5173).
+  app.enableCors({
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim())
+      : ['http://localhost:5173'],
+    credentials: true,
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({

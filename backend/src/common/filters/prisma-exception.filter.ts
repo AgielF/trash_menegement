@@ -32,7 +32,8 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>();
     const body = this.toErrorBody(exception);
 
-    this.logger.warn(`Prisma error ${exception.code}: ${body.message}`);
+    // Log detail asli di server; JANGAN kirim ke client.
+    console.error(exception);
     response.status(body.statusCode).json(body);
   }
 
@@ -62,7 +63,7 @@ export class PrismaExceptionFilter implements ExceptionFilter {
       default:
         return this.body(
           HttpStatus.INTERNAL_SERVER_ERROR,
-          'Kesalahan database',
+          'Terjadi kesalahan pada server',
           exception,
         );
     }
@@ -78,11 +79,19 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     message: string,
     exception: Prisma.PrismaClientKnownRequestError,
   ): PrismaErrorBody {
+    const error =
+      statusCode === HttpStatus.INTERNAL_SERVER_ERROR
+        ? 'Internal Server Error'
+        : message;
     return {
       statusCode,
-      message,
+      // Error 500: hanya pesan generik; detail asli tidak boleh masuk respons HTTP.
+      message:
+        statusCode === HttpStatus.INTERNAL_SERVER_ERROR
+          ? 'Terjadi kesalahan pada server'
+          : message,
       code: exception.code,
-      error: `[${exception.code}] ${exception.message}`,
+      error,
       timestamp: new Date().toISOString(),
     };
   }

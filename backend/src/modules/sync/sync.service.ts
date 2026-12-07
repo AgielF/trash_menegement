@@ -480,8 +480,13 @@ export class SyncService {
             return 'synced' as const;
           }
 
+          const recordId = asText(item.recordId) ?? '';
+          await tx.$queryRaw`SELECT id FROM "pickup_records" WHERE id = ${recordId} FOR UPDATE`;
           const record = await tx.pickupRecord.findUnique({
-            where: { id: asText(item.recordId) ?? '' },
+            where: { id: recordId },
+            include: {
+              payments: { where: { voidedAt: null }, select: { amount: true } },
+            },
           });
           if (!record || record.collectorId !== collectorId) {
             // Catatan tidak ada atau bukan milik petugas ini.
@@ -493,6 +498,21 @@ export class SyncService {
             record.validationStatus !== 'legacy'
           ) {
             return 'conflict' as const;
+          }
+
+          if (amount <= 0) {
+            throw new BadRequestException(
+              'Nominal pembayaran harus lebih dari nol',
+            );
+          }
+          const activePaid = record.payments.reduce(
+            (sum, payment) => sum + payment.amount,
+            0,
+          );
+          if (amount > record.feeAmount - activePaid) {
+            throw new BadRequestException(
+              'Nominal pembayaran melebihi sisa tagihan',
+            );
           }
 
           await tx.payment.create({
@@ -507,20 +527,11 @@ export class SyncService {
           });
 
           // Pembayaran dan status pickup harus commit/rollback bersama.
-          const target = await tx.pickupRecord.findUniqueOrThrow({
-            where: { id: record.id },
-            include: {
-              payments: { where: { voidedAt: null }, select: { amount: true } },
-            },
-          });
-          const activePaid = target.payments.reduce(
-            (sum, p) => sum + p.amount,
-            0,
-          );
+          const totalPaid = activePaid + amount;
           const paymentStatus =
-            activePaid <= 0
+            totalPaid <= 0
               ? 'belum_bayar'
-              : activePaid >= target.feeAmount
+              : totalPaid >= record.feeAmount
                 ? 'lunas'
                 : 'sebagian';
           await tx.pickupRecord.update({

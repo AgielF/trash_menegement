@@ -9,6 +9,7 @@ import {
 } from './schemas'
 import { showGlobalToast } from '@/shared/components/ui/toast-constants'
 import { create } from 'zustand'
+import { useAuthStore } from '@/features/auth/store'
 
 /**
  * Sinkron offline-first:
@@ -295,12 +296,17 @@ export function runPush(): Promise<void> {
 async function pushOnce(): Promise<void> {
   setSync({ syncing: true, lastError: null })
   try {
+    const userId = useAuthStore.getState().user?.id
+    if (userId === undefined) return
     // Bersihkan antrean 'failed' lama (mis. konflik sebelumnya) supaya tidak nyangkut.
-    const failedKeys = await db.outbox.where('status').equals('failed').primaryKeys()
+    const userItems = await db.outbox.where('userId').equals(userId).toArray()
+    const failedKeys = userItems
+      .filter((item) => item.status === 'failed')
+      .map((item) => item.clientRef)
     await db.outbox.bulkDelete(failedKeys)
-    const items = (await db.outbox.orderBy('createdAt').toArray()).filter(
-      (item) => item.url !== '/sync/push',
-    )
+    const items = userItems
+      .filter((item) => item.status !== 'failed' && item.url !== '/sync/push')
+      .sort((left, right) => left.createdAt - right.createdAt)
     for (const item of items) {
       const shouldStop = await flushOne(item)
       if (shouldStop) break
@@ -313,9 +319,11 @@ async function pushOnce(): Promise<void> {
 }
 
 export async function enqueueOutbox(
-  item: Omit<OutboxItem, 'createdAt' | 'attempts' | 'status'>,
+  item: Omit<OutboxItem, 'createdAt' | 'attempts' | 'status' | 'userId'>,
 ): Promise<void> {
-  await db.outbox.put({ ...item, createdAt: Date.now(), attempts: 0, status: 'pending' })
+  const userId = useAuthStore.getState().user?.id
+  if (userId === undefined) throw new Error('Sesi pengguna diperlukan untuk antrean offline.')
+  await db.outbox.put({ ...item, userId, createdAt: Date.now(), attempts: 0, status: 'pending' })
 }
 
 /** Push metadata dahulu, kemudian upload foto satu per satu dengan jeda minimum. */

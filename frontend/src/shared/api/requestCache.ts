@@ -27,6 +27,12 @@ const entries = new Map<string, CacheEntry>()
 const inFlight = new Map<string, Promise<unknown>>()
 const invalidationVersions = new Map<string, number>()
 let cooldownUntil = 0
+let getCacheUserId: () => string | null = () => null
+
+/** App menyediakan identitas akun aktif tanpa membuat shared bergantung pada feature auth. */
+export function configureRequestCache(getUserId: () => string | null): void {
+  getCacheUserId = getUserId
+}
 
 /** Buku kecil murni: entri masih segar bila usianya < TTL. */
 export function isFresh(entry: CacheEntry, now: number, ttl = CACHE_TTL_MS): boolean {
@@ -44,8 +50,10 @@ export function markRateLimited(now: number, cooldown = RATE_LIMIT_COOLDOWN_MS):
   return cooldownUntil
 }
 
-function cacheKey(url: string, params: unknown): string {
-  return url === '' ? '' : `${url}?${JSON.stringify(params ?? null)}`
+function cacheKey(url: string, params: unknown, userId: string | null): string {
+  return url === ''
+    ? ''
+    : `${url}?${JSON.stringify(params ?? null)}&userId=${encodeURIComponent(userId ?? '')}`
 }
 
 /** Hapus cache bila URL diawali prefix (dipakai setelah mutasi, mis. start-day). */
@@ -66,6 +74,7 @@ export function resetRequestCache(): void {
   inFlight.clear()
   invalidationVersions.clear()
   cooldownUntil = 0
+  getCacheUserId = () => null
 }
 
 interface CachedGetOptions {
@@ -82,7 +91,7 @@ export async function cachedGet<S extends z.ZodType>(
   options: CachedGetOptions = {},
 ): Promise<z.infer<S>> {
   const now = options.now ?? (() => Date.now())
-  const key = cacheKey(config.url, config.params)
+  const key = cacheKey(config.url, config.params, getCacheUserId())
 
   if (key === '') {
     return request({ ...config, method: 'GET' }, schema)

@@ -43,7 +43,11 @@ export class AdminService {
         collector: { select: { id: true, fullName: true, email: true } },
         area: {
           include: {
-            collectors: { include: { collector: true } },
+            collectors: {
+              include: {
+                collector: { select: { id: true, fullName: true, email: true } },
+              },
+            },
           },
         },
       },
