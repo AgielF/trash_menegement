@@ -1,3 +1,6 @@
+> ⚠️ **SNAPSHOT HISTORIS (7 Des 2026)** — Dokumen ini adalah arsip. Untuk status terkini, lihat `README.md` dan `erd-final.md`.
+> Informasi di bawah mungkin sudah tidak akurat setelah commit sesudah 7 Desember 2026.
+
 # Laporan Audit Keamanan — Bersihku Backend
 
 > Audit *self* terhadap 3 area yang diminta (IDOR, soft-delete protection,

@@ -1,6 +1,9 @@
 # Spesifikasi Peningkatan Modul Keuangan Admin (E1–E5 dan A1)
 
-> **Status: DRAFT v1** — dasar: laporan audit kode (backend, frontend, skema) dan keputusan pemilik proyek.
+> ✅ **SELESAI DIIMPLEMENTASIKAN (8 Desember 2026, WIB)** — E1–E5 dan A1 sudah ada di kode: `GET /expenses/suggestions`, rincian item opsional semua kategori, `purchasesByItem` + `itemizedAmount` di laporan kas, pemasukan per petugas menurut `receivedBy`, dan `VoidReasonDialog` (pengganti `window.prompt`). Acuan kini: `erd-final.md` v2.1 dan `README.md` §10.
+> Catatan: §2 "Kondisi Saat Ini" di bawah adalah potret audit sebelum implementasi (termasuk `AdminFinancePage` 933 baris — kini 657 baris ditambah subfolder `finance/`), bukan keadaan sekarang.
+>
+> **Status asli draf:** DRAFT v1 — dasar: laporan audit kode (backend, frontend, skema) dan keputusan pemilik proyek.
 > Cakupan: halaman **Keuangan & Pengeluaran** (`/admin/finance`). Tidak ada fitur baru berupa modul inventori; yang ada diperkaya.
 > ⚠️ = belum pasti / agen wajib memverifikasi. 💡 = usulan atau tafsiran saya.
 

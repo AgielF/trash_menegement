@@ -1,3 +1,8 @@
+> ⚠️ **SNAPSHOT HISTORIS (7 Des 2026)** — Dokumen ini adalah arsip. Untuk status terkini, lihat `README.md` dan `erd-final.md`.
+> Informasi di bawah mungkin sudah tidak akurat setelah commit sesudah 7 Desember 2026.
+>
+> **Catatan terkini (Playwright):** Pengujian E2E browser sudah ada di `frontend/e2e/` (`auth.spec.ts`, `admin-validation.spec.ts`, `smoke.spec.ts`). Jalankan dari `frontend/`: `npm run test:e2e:setup` (DB test `bersihku_test_db` port 5435), lalu `npm run test:e2e`. Wajib env `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`, `E2E_COLLECTOR_EMAIL`, `E2E_COLLECTOR_PASSWORD`. WebServer Playwright menyalakan backend+frontend otomatis; jangan arahkan ke `bersihku_db` port 5434.
+
 # Laporan Testing E2E — Bersihku Backend
 
 > Metode: HTTP request nyata via `curl` terhadap server NestJS + PostgreSQL lokal

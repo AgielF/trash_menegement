@@ -1,3 +1,6 @@
+> ⚠️ **SNAPSHOT HISTORIS (7 Des 2026)** — Dokumen ini adalah arsip. Untuk status terkini, lihat `README.md` dan `erd-final.md`.
+> Informasi di bawah mungkin sudah tidak akurat setelah commit sesudah 7 Desember 2026.
+
 # Laporan Pengembangan Backend — Bersihku
 
 > Proyek: PPGKM (Pengelolaan Pengolahan Garbage & Kebersihan Mitra) — Ciwidey

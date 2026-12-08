@@ -27,12 +27,26 @@ ATURAN BISNIS (tidak boleh dilanggar)
    util tanggal terpusat; dilarang memakai new Date() mentah untuk logika bisnis.
 2. Pembayaran append-only. Koreksi = void (voidedAt), tidak ada edit/hapus. Jumlah bayar
    tidak boleh melebihi sisa tagihan; UI membatasi, server tetap penentu.
-3. Jadwal mingguan tetap: jadwal Senin diambil Rabu, berikutnya tetap Senin depan.
+3. Jadwal mingguan tetap via `pickupDay` (0–6) + `nextDueDate`: jadwal Senin diambil Rabu,
+   berikutnya tetap Senin depan. Catatan jujur implementasi: `startDay` catch-up sengaja
+   tanpa filter `pickupDay == hari ini` (menangkap tunggakan), dan `nextDueDate` maju
+   hardcode +7 hari di server — bukan `intervalDays`. Jangan "perbaiki" jadi filter harian.
 4. Skip wajib alasan. Rumah belum diambil dan rumah skip terbawa ke hari berikutnya.
 5. Offline-first: tulis ke Dexie dulu, antrekan ke outbox, sinkron ke /sync/push saat
    online, tarik perubahan lewat /sync/pull. ID dibuat di klien (UUID) agar idempoten.
-6. Satu rumah hanya satu petugas; kepemilikan dicek server (IDOR). Frontend tidak boleh
-   menjadi satu-satunya penjaga otorisasi.
+   Dexie (v4) mengisolasi `outbox` dan `submissions` per `userId`.
+6. Satu rumah hanya satu petugas utama (`House.collectorId`); satu wilayah (RT) boleh
+   punya banyak petugas (`AreaCollector`). Kepemilikan dicek server (IDOR). Frontend
+   tidak boleh menjadi satu-satunya penjaga otorisasi.
+7. Autentikasi: JWT **hanya** di cookie HttpOnly `access_token` — dilarang menyimpan token
+   di localStorage/sessionStorage (flag `isAuthenticated` bukan token). Semua mutasi wajib
+   header `X-CSRF-Token` dari `GET /auth/csrf`; client memakai `withCredentials: true`.
+8. Transparansi: `bagsCount`/`feeAmount` = 0 sampai Admin validasi **hanya** berlaku untuk
+   alur `PickupSubmission` (foto wajib). Jalur legacy `PATCH /pickups/:id/pickup` tetap
+   mengisi langsung — jangan asumsikan semua pickup melewati validasi.
+9. E2E (Playwright) **hanya** boleh melawan DB test `bersihku_test_db` (port 5435, via
+   `npm run test:e2e:setup`). **Dilarang keras** menjalankan E2E terhadap `bersihku_db`
+   (port 5434, DB dev/production lokal).
 
 ALUR KERJA WAJIB
 Fase 0 - RECON (hanya baca): baca /backend (controller, DTO, Swagger bila ada, schema
@@ -78,7 +92,10 @@ KEAMANAN (acuan: OWASP ASVS v5.0.0, OWASP Top 10:2025)
   tanpa izin, inline script/style yang melanggar CSP.
 - Dilarang menaruh rahasia di frontend. Hanya variabel VITE_ publik; divalidasi saat start.
 - Jangan log token, password, atau data pribadi. Jangan simpan password dalam bentuk apa pun.
-- Akses localStorage/sessionStorage hanya lewat satu modul penyimpanan terpusat.
+- Akses localStorage/sessionStorage hanya lewat satu modul penyimpanan terpusat. Token JWT
+  tidak pernah masuk storage klien; hanya flag UI (`isAuthenticated`) yang boleh di sana.
+  Gagal sinkron retryable (401/403/429/5xx) **tidak boleh** menghapus antrean outbox;
+  hanya 400/404 yang boleh membuang item cacat.
 - Cek peran di UI hanya untuk pengalaman pengguna; otorisasi sebenarnya di backend.
 - Dependensi: pasang versi pasti (exact), lockfile wajib di-commit, hindari rilis yang
   masih baru (kurang dari 14 hari), jalankan audit, jangan menambah paket untuk hal sepele.

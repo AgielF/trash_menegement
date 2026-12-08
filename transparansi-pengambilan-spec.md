@@ -1,6 +1,9 @@
 # Spesifikasi Transparansi Pengambilan: Foto Bukti dan Validasi Admin
 
-> **Status: DRAFT v1.1** — berdasarkan masukan pembimbing dan jawaban pemilik proyek (5 Desember 2026). Revisi: foto memperlihatkan **karung** (bukan rumah atau warga).
+> ✅ **SELESAI DIIMPLEMENTASIKAN (8 Desember 2026, WIB)** — fitur ini sudah live di kode per commit 6 Desember 2026 (`feat(pickup)`/`feat(backend)` validasi foto). Acuan kini: `erd-final.md` v2.1 (`PickupSubmission`), `architecture.md` §2.1–2.3.
+> Koreksi terhadap draf di bawah: (1) re-encode `sharp` yang semula "ditunda" (§6) **sudah aktif**; (2) aturan `bagsCount`/`feeAmount` = 0 sampai validasi **hanya** untuk alur submission — jalur legacy `PATCH /pickups/:id/pickup` tetap mengisi langsung; (3) §2 "Kondisi Saat Ini" adalah potret 5 Desember 2026, bukan keadaan sekarang.
+>
+> **Status asli draf:** DRAFT v1.1 — berdasarkan masukan pembimbing dan jawaban pemilik proyek (5 Desember 2026). Revisi: foto memperlihatkan **karung** (bukan rumah atau warga).
 > Fitur ini **memerlukan migrasi database**, berbeda dari peningkatan keuangan sebelumnya.
 > ⚠️ = belum pasti / agen wajib memverifikasi. 💡 = usulan atau tafsiran saya, bukan keputusan.
 

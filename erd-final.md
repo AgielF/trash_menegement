@@ -1,7 +1,7 @@
-# ERD Final v2.0 (Fase 2 Iterasi 1) — Aplikasi Pemungutan Sampah (Bersihku)
+# ERD Final v2.1 — Aplikasi Pemungutan Sampah (Bersihku)
 
-> **Status:** Sinkron dengan PostgreSQL Aktif (Docker `bersihku_db`).  
-> **Cakupan:** Iterasi 1 Fase 2 — Model Penagihan Berbasis Tarif Per Karung (*Pay-per-Sack*), Manajemen Pengeluaran (*Expenses & Items/Receipts*), dan Setoran Tunai Petugas (*Cash Handovers*).  
+> **Status:** Sinkron dengan `backend/prisma/schema.prisma` per 8 Desember 2026 (WIB), diverifikasi ulang terhadap kode.  
+> **Cakupan:** Penagihan per karung, Pengeluaran & Rincian/Nota, Setoran Tunai, Transparansi Pengambilan (`PickupSubmission`), Wilayah & Multi-Petugas (`Area`, `AreaCollector`), serta Penundaan Jadwal (`ScheduleAdjustment`).  
 > **DBMS Target:** PostgreSQL 15 (diakses via Prisma ORM). Tipe ID menggunakan UUID (disimpan sebagai `text` / string).
 
 ---
@@ -26,12 +26,24 @@ erDiagram
     USERS ||--o{ CASH_HANDOVERS : "menyetor (collector_id)"
     USERS ||--o{ CASH_HANDOVERS : "menerima setoran (received_by)"
     USERS ||--o{ CASH_HANDOVERS : "membatalkan (voided_by)"
+    USERS ||--o{ PICKUP_SUBMISSIONS : "mengajukan (submitted_by)"
+    USERS ||--o{ AREA_COLLECTORS : "petugas wilayah (collector_id)"
+    USERS ||--o{ AREA_ASSIGNMENT_HISTORY : "petugas (collector_id)"
+    USERS ||--o{ AREA_ASSIGNMENT_HISTORY : "mengubah (changed_by)"
+    USERS ||--o{ SCHEDULE_ADJUSTMENTS : "membuat penundaan (created_by)"
 
     IMPORT_BATCHES ||--o{ HOUSES : "menghasilkan (import_batch_id)"
+    AREAS ||--o{ HOUSES : "wilayah rumah (area_id)"
+    AREAS ||--o{ AREA_COLLECTORS : "petugas wilayah (area_id)"
+    AREAS ||--o{ AREA_ASSIGNMENT_HISTORY : "riwayat petugas (area_id)"
+    AREAS ||--o{ SCHEDULE_ADJUSTMENTS : "penundaan wilayah (area_id)"
     HOUSES ||--o{ PICKUP_RECORDS : "jatuh tempo (house_id)"
     HOUSES ||--o{ HOUSE_FEE_HISTORY : "riwayat nominal (house_id)"
     PICKUP_RECORDS ||--o{ PICKUP_SKIPS : "riwayat skip (record_id)"
     PICKUP_RECORDS ||--o{ PAYMENTS : "dibayar lewat (record_id)"
+    PICKUP_RECORDS ||--o{ PICKUP_SUBMISSIONS : "pengajuan foto (record_id)"
+    PICKUP_SUBMISSIONS ||--o{ PICKUP_RECORDS : "submission aktif (current_submission_id)"
+    SCHEDULE_ADJUSTMENTS ||--o{ PICKUP_SKIPS : "penyesuaian jadwal (adjustment_id)"
 
     EXPENSE_CATEGORIES ||--o{ EXPENSES : "kategori (category_id)"
     EXPENSES ||--o{ EXPENSE_ITEMS : "rincian barang (expense_id)"
@@ -62,8 +74,11 @@ erDiagram
         string rt
         string gang
         string address_note "opsional"
-        string collector_id FK "1 rumah = 1 petugas"
+        string collector_id FK "nullable, 1 rumah = 1 petugas utama"
+        string area_id FK "nullable, wilayah (RT)"
+        int route_order "nullable, urutan rute di wilayah"
         int default_fee "deprecated: warisan impor lama"
+        int pickup_day "0-6 (Minggu-Sabtu), default 6"
         date next_due_date "kursor jatuh tempo berikutnya, nullable"
         int interval_days "default 7"
         string import_batch_id FK "nullable"
@@ -91,6 +106,27 @@ erDiagram
         int sacks_count "nullable, jumlah karung sampah diambil"
         int calculated_amount "rupiah, tagihan dihitung dari tarif x karung"
         string payment_status "turunan: belum_bayar, sebagian, lunas"
+        string validation_status "nullable: menunggu_foto, menunggu_validasi, diterima, ditolak, legacy"
+        string current_submission_id FK "UK, nullable, submission aktif"
+        datetime created_at
+        datetime updated_at
+    }
+    PICKUP_SUBMISSIONS {
+        string id PK
+        string record_id FK "cascade"
+        int attempt_no "unik bersama record_id, default 1"
+        int declared_bags "default 0"
+        int rate_per_bag "default 5000"
+        string submitted_by FK "petugas pengaju"
+        datetime client_captured_at "nullable"
+        string photo_key "nullable, path JPEG bersih (bukan URL publik)"
+        string photo_mime "nullable"
+        string photo_sha256 "nullable"
+        datetime photo_uploaded_at "nullable"
+        string status "menunggu_foto, menunggu_validasi, diterima, ditolak"
+        string decided_by "nullable, admin pemutus"
+        datetime decided_at "nullable"
+        string reject_reason "nullable, wajib bila ditolak"
         datetime created_at
         datetime updated_at
     }
@@ -99,6 +135,8 @@ erDiagram
         string record_id FK
         date skip_date "unik bersama record_id"
         string reason "wajib diisi"
+        string source "petugas, admin_adjustment"
+        string adjustment_id FK "nullable, ke SCHEDULE_ADJUSTMENTS"
         datetime created_at
         datetime updated_at
     }
@@ -192,6 +230,41 @@ erDiagram
         string voided_by FK "nullable, admin pembatal"
         string void_reason "nullable, alasan pembatalan"
     }
+    AREAS {
+        string id PK
+        string name UK "nama wilayah, unik"
+        string route_notes "nullable"
+        bool is_active "default true"
+        datetime created_at
+        datetime updated_at
+    }
+    AREA_COLLECTORS {
+        string id PK
+        string area_id FK "unik bersama collector_id, cascade"
+        string collector_id FK "unik bersama area_id, cascade"
+        datetime created_at
+    }
+    AREA_ASSIGNMENT_HISTORY {
+        string id PK
+        string area_id FK
+        string collector_id FK "petugas pemegang wilayah"
+        datetime started_at
+        datetime ended_at "nullable"
+        string changed_by FK "admin yang mengubah"
+        datetime created_at
+    }
+    SCHEDULE_ADJUSTMENTS {
+        string id PK
+        string scope "all, area"
+        string area_id FK "nullable bila scope=all"
+        date original_date
+        date new_date
+        string reason_category "cuaca, libur, lainnya"
+        string reason_text
+        string created_by FK
+        datetime created_at
+        datetime cancelled_at "nullable"
+    }
 ```
 
 ---
@@ -237,8 +310,11 @@ Data master rumah tangga warga binaan.
 | `rt` | text | Ya | Nomor Rukun Tetangga (mis. `01`, `02`). |
 | `gang` | text | Ya | Nama jalan, gang, atau blok rumah. |
 | `address_note` | text | Tidak | Catatan rute atau panduan penanda lokasi rumah. |
-| `collector_id` | text | Ya | FK → `users(id)`. Petugas yang bertugas memungut sampah di rumah ini. |
+| `collector_id` | text | Tidak | FK → `users(id)` (SetNull bila petugas dihapus tidak terjadi; relasi RESTRICT). Petugas utama rumah ini. **1 rumah = 1 `collectorId`**, meskipun 1 wilayah bisa punya banyak petugas via `area_collectors`. Nullable untuk rumah yang belum ditugaskan. |
+| `area_id` | text | Tidak | FK → `areas(id)` (SetNull). Wilayah/RT rumah. |
+| `route_order` | integer | Tidak | Urutan rute rumah di dalam wilayahnya. |
 | `default_fee` | integer | Ya | **Deprecated (Warisan v1)**: Nilai awal default `5000`. Penagihan operasional kini menggunakan sistem tarif per karung (`sacks_count` × tarif). Kolom dipertahankan untuk kompatibilitas data impor lama. |
+| `pickup_day` | integer | Ya | Hari jadwal mingguan tetap, `0` (Minggu) – `6` (Sabtu), default `6`. Dipakai penundaan jadwal admin; `startDay` catch-up **tidak** memfilter `pickupDay == hari ini` agar tunggakan tetap tertangkap (lihat §4.7). |
 | `next_due_date` | date | Tidak | Kursor tanggal penarikan berikutnya yang belum dibuatkan catatannya. |
 | `interval_days` | integer | Ya | Interval frekuensi penarikan rutin (default `7` hari). |
 | `import_batch_id` | text | Tidak | FK → `import_batches(id)` jika data dimasukkan via batch import. |
@@ -272,6 +348,8 @@ Catatan satu kejadian jatuh tempo pengambilan sampah untuk satu rumah.
 | `sacks_count` | integer | Tidak | **Jumlah karung sampah yang diambil** (Prisma: `bagsCount`). Terisi saat `sudah_diambil`. |
 | `calculated_amount` | integer | Ya | **Total tagihan penarikan ini** (Prisma: `feeAmount`). Dihitung saat pengambilan berdasarkan `sacks_count` × tarif per karung (default `0` sebelum diambil). |
 | `payment_status` | text | Ya | Cache status: `belum_bayar` (default), `sebagian`, `lunas`. |
+| `validation_status` | text | Tidak | Status transparansi (alur submission): `menunggu_foto`, `menunggu_validasi`, `diterima`, `ditolak`; nilai `legacy` untuk data lama tanpa foto. Nullable pada record yang belum pernah diajukan. |
+| `current_submission_id` | text | Tidak | FK unik → `pickup_submissions(id)` (SetNull). Submission aktif yang dirujuk record ini. |
 | `created_at` | timestamp(3) | Ya | Waktu record di-generate. |
 | `updated_at` | timestamp(3) | Ya | Waktu status pengambilan atau pembayaran terakhir diperbarui. |
 
@@ -283,6 +361,8 @@ Riwayat penandaan lewati (*skip*) rumah pada sesi penarikan harian.
 | `record_id` | text | Ya | FK → `pickup_records(id)`. |
 | `skip_date` | date | Ya | Tanggal pelewatan terjadi (unik per record per hari). |
 | `reason` | text | Ya | Alasan wajib mengapa rumah dilewati (mis. gerbang terkunci, warga tidak di rumah). |
+| `source` | text | Ya | Sumber skip: `petugas` (default) atau `admin_adjustment` (penundaan jadwal oleh admin). |
+| `adjustment_id` | text | Tidak | FK → `schedule_adjustments(id)`. Terisi bila `source = 'admin_adjustment'`. |
 | `created_at` | timestamp(3) | Ya | Waktu pencatatan skip. |
 | `updated_at` | timestamp(3) | Ya | Waktu pengubahan alasan jika ada revisi. |
 
@@ -403,6 +483,71 @@ Pencatatan penyerahan setoran uang tunai dari Petugas Lapangan kepada Administra
 | `voided_by` | text | Tidak | FK → `users(id)`. Admin yang membatalkan setoran. |
 | `void_reason` | text | Tidak | Alasan wajib pembatalan transaksi setoran. |
 
+### 2.17 PICKUP_SUBMISSIONS
+Satu percobaan pengajuan pengambilan dengan foto bukti karung (transparansi). Riwayat percobaan tidak dihapus; penolakan membuat percobaan baru (`attempt_no` berikutnya).
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `record_id` | text | Ya | FK → `pickup_records(id)` (Cascade). |
+| `attempt_no` | integer | Ya | Nomor percobaan per record (default `1`, unik bersama `record_id`). |
+| `declared_bags` | integer | Ya | Jumlah karung yang diajukan petugas (default `0`). Admin tidak mengubah nilai ini — hanya menerima/menolak. |
+| `rate_per_bag` | integer | Ya | Tarif per karung yang dikunci saat pengajuan (default `5000`). |
+| `submitted_by` | text | Ya | FK → `users(id)`. Petugas pengaju. |
+| `client_captured_at` | timestamp(3) | Tidak | Waktu foto diambil menurut perangkat (informasi saja; acuan resmi waktu server). |
+| `photo_key` | text | Tidak | Kunci berkas JPEG hasil re-encode `sharp` di penyimpanan lokal (`StorageService`, `STORAGE_DIR`), mis. `pickups/<recordId>/<id>/<sha256>.jpg`. **Bukan URL publik**; hanya `photo_key` yang disimpan di DB. |
+| `photo_mime` | text | Tidak | Selalu `image/jpeg` setelah re-encode. |
+| `photo_sha256` | text | Tidak | Hash SHA-256 foto **asli** sebelum re-encode; dipakai verifikasi & idempotensi unggah ulang. |
+| `photo_uploaded_at` | timestamp(3) | Tidak | Waktu server menerima foto. |
+| `status` | text | Ya | `menunggu_foto` (default `menunggu_validasi` di skema untuk baris langsung), `menunggu_validasi`, `diterima`, `ditolak`. |
+| `decided_by` | text | Tidak | FK → `users(id)`. Admin pemutus. |
+| `decided_at` | timestamp(3) | Tidak | Waktu keputusan admin. |
+| `reject_reason` | text | Tidak | Alasan penolakan (wajib bila `ditolak`, maks 500 karakter). |
+| `created_at` / `updated_at` | timestamp(3) | Ya | Waktu pembuatan/pembaruan. |
+
+### 2.18 AREAS
+Wilayah/RT. Satu wilayah dapat dipegang **banyak** petugas (`area_collectors`); rumah di dalamnya tetap menunjuk satu petugas utama via `houses.collector_id`.
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `name` | text | Ya | Nama wilayah, unik. |
+| `route_notes` | text | Tidak | Catatan rute wilayah. |
+| `is_active` | boolean | Ya | Default `true`. |
+| `created_at` / `updated_at` | timestamp(3) | Ya | Waktu pembuatan/pembaruan. |
+
+### 2.19 AREA_COLLECTORS
+Pemetaan wilayah ↔ petugas (multi-collector per RT).
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `area_id` | text | Ya | FK → `areas(id)` (Cascade). Unik bersama `collector_id`. |
+| `collector_id` | text | Ya | FK → `users(id)` (Cascade). Unik bersama `area_id`. |
+| `created_at` | timestamp(3) | Ya | Waktu penugasan. |
+
+### 2.20 AREA_ASSIGNMENT_HISTORY
+Riwayat pemegang wilayah (audit penugasan petugas per wilayah).
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `area_id` | text | Ya | FK → `areas(id)`. |
+| `collector_id` | text | Ya | FK → `users(id)`. Petugas yang memegang wilayah pada periode ini. |
+| `started_at` / `ended_at` | timestamp(3) | Ya/Tidak | Awal/akhir periode penugasan. |
+| `changed_by` | text | Ya | FK → `users(id)`. Admin yang mengubah. |
+| `created_at` | timestamp(3) | Ya | Waktu baris dibuat. |
+
+### 2.21 SCHEDULE_ADJUSTMENTS
+Penundaan jadwal pengambilan oleh admin (mis. cuaca); berlaku umum (`scope='all'`) atau per wilayah (`scope='area'`).
+| Kolom | Tipe SQL | Wajib | Keterangan |
+|---|---|---|---|
+| `id` | text | Ya | Primary Key (UUID). |
+| `scope` | text | Ya | `all` atau `area`. |
+| `area_id` | text | Tidak | FK → `areas(id)` (SetNull); wajib terisi bila `scope='area'`. |
+| `original_date` / `new_date` | date | Ya | Tanggal semula dan tanggal baru (WIB). Penundaan boleh ke hari apa saja. |
+| `reason_category` | text | Ya | `cuaca`, `libur`, atau `lainnya`. |
+| `reason_text` | text | Ya | Penjelasan penundaan. |
+| `created_by` | text | Ya | FK → `users(id)`. Admin pembuat. |
+| `created_at` | timestamp(3) | Ya | Waktu dibuat. |
+| `cancelled_at` | timestamp(3) | Tidak | Waktu penundaan dibatalkan. |
+
 ---
 
 ## 3. Constraint dan Indeks Database
@@ -417,6 +562,10 @@ Pencatatan penyerahan setoran uang tunai dari Petugas Lapangan kepada Administra
 | `pickup_records` | `(house_id, due_date)` | Mencegah duplikasi jadwal penarikan rumah pada tanggal jatuh tempo yang sama. |
 | `pickup_skips` | `(record_id, skip_date)` | Hanya satu catatan skip per record pengambilan dalam satu hari. |
 | `expense_categories` | `name` | Mencegah penamaan kategori pengeluaran ganda. |
+| `pickup_records` | `current_submission_id` | Satu submission aktif per record. |
+| `pickup_submissions` | `(record_id, attempt_no)` | Satu percobaan per nomor urut pengajuan. |
+| `areas` | `name` | Mencegah nama wilayah ganda. |
+| `area_collectors` | `(area_id, collector_id)` | Satu petugas hanya satu kali tertugaskan per wilayah. |
 
 ### 3.2 Indeks Performa (B-Tree Indexes)
 | Tabel | Kolom Terindeks | Kasus Penggunaan Kueri |
@@ -436,6 +585,11 @@ Pencatatan penyerahan setoran uang tunai dari Petugas Lapangan kepada Administra
 | `cash_handovers` | `(collector_id, handed_over_at)` | Perhitungan saldo kas tunai yang masih dipegang oleh petugas. |
 | `cash_handovers` | `(voided_at)` | Audit dan rekapitulasi setoran kas aktif. |
 | `expense_categories` | `(is_active, name)` | Dropdown pemilihan kategori aktif pada form belanja barang/operasional. |
+| `houses` | `(area_id)` | Daftar rumah per wilayah/rute. |
+| `pickup_submissions` | `(record_id)`, `(submitted_by)`, `(status)` | Riwayat pengajuan, antrean validasi admin. |
+| `area_collectors` | `(area_id)`, `(collector_id)` | Petugas per wilayah dan sebaliknya. |
+| `area_assignment_history` | `(area_id, started_at)` | Riwayat pemegang wilayah. |
+| `schedule_adjustments` | `(original_date, scope, area_id)` | Penundaan aktif pada tanggal tertentu. |
 
 ---
 
@@ -465,10 +619,16 @@ Pencatatan penyerahan setoran uang tunai dari Petugas Lapangan kepada Administra
    $$\text{Arus Kas Keluar} = \sum \text{expenses.amount (aktif)}$$
    $$\text{Surplus/Defisit Kas} = \text{Arus Kas Masuk} - \text{Arus Kas Keluar}$$
 
+7. **Transparansi Pengambilan (alur `PickupSubmission`) — cakupan aturan `0`:**
+   Pada alur submission (unggah foto karung), `sacks_count` dan `calculated_amount` pada `pickup_records` tetap `0` sampai Admin menerima; saat diterima nilainya ditetapkan dari `declared_bags × rate_per_bag` (`admin.service.ts`). **Aturan ini hanya berlaku untuk alur submission.** Jalur legacy `PATCH /pickups/:id/pickup` masih mengisi `bagsCount`/`feeAmount` secara langsung saat pencatatan. Untuk transparansi penuh, gunakan alur submission.
+
+8. **Jadwal Mingguan Tetap:**
+   `pickup_day` (0–6) adalah hari jadwal rumah. `startDay` catch-up **sengaja tanpa** filter `pickupDay == hari ini` — semua rumah aktif dengan `nextDueDate <= hari ini` (WIB) dibuatkan record agar tunggakan tertangkap; `pickupDay` dipakai penundaan admin (`ScheduleAdjustment`). Setelah pengambilan dicatat, `nextDueDate` maju **hardcode +7 hari** dari `nextDueDate`/`dueDate` sebelumnya — bukan dari `interval_days`.
+
 ---
 
 ## 5. Sinkronisasi Offline & Integritas Data
 
-- **Integritas Foreign Key:** Semua relasi tabel menggunakan aturan **RESTRICT** untuk mencegah penghapusan data bertingkat (*cascade delete*) yang berisiko merusak audit trail finansial.
+- **Integritas Foreign Key:** Aturan FK **campuran** di `schema.prisma` — tabel finansial inti (`payments`, `expenses`, `cash_handovers`, `houses`) memakai **RESTRICT** untuk menjaga audit trail, sedangkan `pickup_submissions.record_id`, `pickup_skips.record_id`, dan `area_collectors` memakai **Cascade**, serta `houses.area_id`/`pickup_records.current_submission_id` memakai **SetNull**. Dokumen ini tidak lagi mengklaim semua relasi RESTRICT.
 - **Append-Only Accounting:** Pembayaran, pengeluaran, dan setoran tunai bersifat *append-only*. Koreksi kesalahan tidak pernah menghapus baris data secara fisik, melainkan melalui pengisian atribut `voided_at`, `voided_by`, dan `void_reason`.
 - **Idempotensi Sinkronisasi:** Kombinasi kunci alami seperti `(house_id, due_date)` pada jadwal penarikan menjamin perangkat offline yang mengirim ulang antrean outbox tidak akan menghasilkan catatan penarikan ganda di server.

@@ -33,7 +33,8 @@ Aplikasi Bersihku dirancang berdasarkan analisis proses bisnis komprehensif yang
 | Kode | Nama Fitur | Kategori | Deskripsi Ringkas |
 | :--- | :--- | :--- | :--- |
 | **F1** | Registrasi Akun | Autentikasi | Pendaftaran akun petugas baru dengan status verifikasi `pending`. |
-| **F2** | Login & Sesi | Autentikasi | Autentikasi aman berbasis JWT dengan otorisasi berbasis peran (*RBAC*). |
+| **F2** | Login & Sesi | Autentikasi | JWT di cookie **HttpOnly** (`access_token`, 1 hari) + proteksi **CSRF** (`csrf-csrf`, header `X-CSRF-Token`); otorisasi berbasis peran (*RBAC*). Endpoint: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`, `GET /auth/csrf`. |
+| **F19+** | Transparansi Pengambilan | Operasional | Foto karung wajib lewat alur `PickupSubmission`; `bagsCount`/`feeAmount` **0 sampai Admin validasi** — hanya untuk alur submission (jalur legacy `PATCH /pickups/:id/pickup` mengisi langsung). Foto di-re-encode `sharp` menjadi JPEG bersih, DB hanya menyimpan `photoKey`. |
 | **F3** | Lupa Password | Autentikasi | Mekanisme pemulihan akses akun *(direncanakan untuk fase berikutnya)*. |
 | **F4** | Beranda & Ringkasan | Operasional | Dashboard ringkasan progres rumah, total karung, dan rekap penerimaan uang harian. |
 | **F5** | Mulai Ambil Sampah | Operasional | Inisiasi sesi harian yang otomatis menghitung jadwal jatuh tempo dan akumulasi hari sebelumnya. |
@@ -83,7 +84,7 @@ Sistem Bersihku menerapkan perpaduan pola arsitektur **Local-First** pada sisi a
 1. **Client Layer (Feature-First Architecture):**  
    Struktur kode frontend diorganisir berdasarkan domain fitur (`features/pickups`, `features/payment`, `features/admin`, `features/auth`). Komponen membaca dan menulis status terlebih dahulu ke IndexedDB lokal melalui Dexie.js, sehingga UI bersifat instan (*zero-latency*).
 2. **Server Layer (Modular Monolith):**  
-   Backend terisolasi ke dalam modul domain mandiri (`AuthModule`, `HousesModule`, `PickupsModule`, `PaymentsModule`, `AdminModule`, `SyncModule`, `ImportModule`, `ExpensesModule`, `CashHandoversModule`, `ReportsModule`) yang berkomunikasi melalui *service interface* terstandarisasi.
+   Backend terisolasi ke dalam modul domain mandiri (`AuthModule`, `HousesModule`, `PickupsModule`, `PaymentsModule`, `AdminModule`, `SyncModule`, `ImportModule`, `ExpensesModule`, `CashHandoversModule`, `ReportsModule`, `AreasModule`, `SchedulesModule`) yang berkomunikasi melalui *service interface* terstandarisasi. Komponen lintas-modul: `CsrfConfig` (`backend/src/csrf.config.ts`) dan `StorageService` (`backend/src/common/storage/`, disk lokal via `STORAGE_DIR`).
 3. **Data Integrity & Conflict Resolution:**  
    Pencatatan pembayaran bersifat *append-only* dengan penandaan audit. Transaksi offline dilengkapi *idempotency key* berbasis UUIDv4 untuk mencegah duplikasi data saat proses sinkronisasi ganda.
 
@@ -129,9 +130,14 @@ Sebelum memulai instalasi, pastikan perangkat pengembangan Anda telah terpasang 
 3. Konfigurasi Environment Variable:
    - **Backend:** Pastikan berkas `backend/.env` tersedia dan terisi:
      ```env
-     DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bersihku_db?schema=public"
+     DATABASE_URL="postgresql://postgres:postgres@localhost:5434/bersihku_db?schema=public"
      JWT_SECRET="super-secret-key-bersihku-2026"
+     CSRF_SECRET="secret-csrf-bersihku"
+     PORT=3000
+     STORAGE_DIR=./uploads
+     CORS_ORIGIN=http://localhost:5173
      ```
+     > Port `5434` mengikuti `docker-compose.yml` (bukan 5432). Lihat juga `backend/.env.example`.
    - **Frontend:** Salin contoh template environment di folder `frontend`:
      ```bash
      cp frontend/.env.example frontend/.env
@@ -192,6 +198,18 @@ Untuk menghentikan seluruh layanan (backend, frontend, dan database Docker) seca
 
 ```bash
 ./stop-all.sh
+```
+
+### Pengujian E2E (Playwright)
+
+Suite Playwright ada di `frontend/e2e/` (`auth.spec.ts`, `admin-validation.spec.ts`, `smoke.spec.ts`, `helpers.ts`). Konfigurasinya (`frontend/playwright.config.ts`) menyalakan backend + frontend otomatis melawan **DB test** `bersihku_test_db` di port `5435` — **jangan pernah menjalankan E2E melawan `bersihku_db` production/dev** (`docker-compose.yml`, port 5434).
+
+```bash
+cd frontend
+npm run test:e2e:setup   # docker compose -f ../docker-compose.test.yml up -d --wait
+# env wajib (tanpa ini test yang butuh kredensial di-skip/gagal di helpers): E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD, E2E_COLLECTOR_EMAIL, E2E_COLLECTOR_PASSWORD
+npm run test:e2e
+npm run test:e2e:teardown # opsional: turunkan DB test
 ```
 
 ---
@@ -266,7 +284,7 @@ Bagian ini ditambahkan sebagai laporan fitur yang **sudah selesai diimplementasi
 | Kode | Fitur | Bukti implementasi | Status |
 | :--- | :--- | :--- | :--- |
 | **F1** | Registrasi Akun | `AuthModule`, `RegisterPage`, `POST /auth/register`, status `pending`. | ✅ Selesai |
-| **F2** | Login & Sesi | `AuthModule`, JWT + `Passport`, `RolesGuard`, role `collector`/`admin`, `LoginPage`, `useAuthStore`. | ✅ Selesai |
+| **F2** | Login & Sesi | `AuthModule`, JWT cookie HttpOnly + CSRF, `GET /auth/me` & `POST /auth/logout`, `Passport` cookie extractor, `RolesGuard`, role `collector`/`admin`, `LoginPage`, `useAuthStore`. | ✅ Selesai |
 | **F3** | Lupa Password | Tidak ada route `forgot-password`/`reset-password` di `AuthController`; dokumen sendiri menandai *direncanakan fase berikutnya*. | ⚠️ Belum diimplementasikan |
 | **F4** | Beranda & Ringkasan | `BerandaPage` + `useBeranda`, `gatherBeranda`, `fetchStats`, **reaktif `useLiveQuery`**, kartu Karung/Uang, progres, `Mulai Ambil Sampah`, tombol Sinkronkan. | ✅ Selesai |
 | **F5** | Mulai Ambil Sampah | `startDay`/`startDayOnline`, `POST /pickups/start-day`, sesi harian WIB, akumulasi terbawa. | ✅ Selesai |
@@ -312,6 +330,10 @@ Bagian ini ditambahkan sebagai laporan fitur yang **sudah selesai diimplementasi
 - **Zod + Prisma konsisten:** `syncHouseSchema`/`syncPickupSchema.collectorId` `.nullable().optional()`, `ownerName` valid.
 - **Integritas data `ownerName`:** Prisma `ownerName` `NOT NULL`, `@IsNotEmpty`, frontend validasi, `(Tanpa Nama)`, `pullOfflineData`/`getTodayHouses`/`getOutstanding` filter `house.deletedAt`/`ownerName`, `cleanup-anomalous-houses.ts`.
 - **Anti-overwrite & outbox bersih:** `runPull` tidak menimpa `pending`, `cleanupInvalidLocalPickups`, `flushOne`, `hasPendingLocalChange`, tidak menyangkut `outbox`.
+- **HttpOnly Cookie + CSRF (7 Des 2026):** JWT hanya di cookie `access_token` HttpOnly; mutasi wajib `X-CSRF-Token` (`GET /auth/csrf`). Frontend tetap menyimpan flag `isAuthenticated` di localStorage — **bukan token**.
+- **Code splitting:** rute frontend memakai `React.lazy` (16 halaman, `frontend/src/config/routes.ts`). Target bundle utama <500 kB (**belum diverifikasi ulang pasca-refactoring** — jangan dikutip sebagai angka terukur).
+- **Jadwal mingguan:** `pickupDay` (0–6) dipakai penundaan admin dan jadwal mingguan, tetapi `startDay` catch-up sengaja **tanpa** filter `pickupDay == hari ini` untuk menangkap tunggakan; `nextDueDate` maju **hardcode +7 hari**, bukan `intervalDays`.
+- **Refactoring ukuran file:** `backend/src/modules/pickups/pickups.service.ts` 72 baris (facade ke 4 service), frontend `sync/service.ts` 164 baris vs backend `sync/sync.service.ts` 610 baris, `HouseListPage.tsx` 199 baris; `schedules.service.ts` tanpa tipe `any`.
 
 ### Verifikasi
 - `npm run verify` (frontend): **hijau** (typecheck + ESLint + Prettier + Vitest 32/32 + `vite build`).

@@ -1,6 +1,11 @@
 # Recon Backend — Kontrak API Nyata (Fase 0)
 
-> Hasil recon read-only dari kode `/backend`, 7 Nov 2026.
+> ⚠️ **DEPRECATED (7 Des 2026)** — Dokumen recon ini sudah tidak akurat (masih menyebut Bearer token, 11 model, CORS permissive, dll).
+> Untuk daftar endpoint terkini, baca file `*.controller.ts` di `backend/src/modules/`.
+> Untuk ERD terkini, baca `erd-final.md` (v2.1). Untuk alur cookie/CSRF/transparansi, baca `architecture.md`.
+> Isi di bawah dipertahankan sebagai arsip historis per 7 Nov 2026 dan **tidak diperbarui**.
+
+> Hasil recon read-only dari kode `/backend`, 7 Nov 2026. _(arsip — lihat banner di atas)_
 > Aturan: DILARANG menebak path/field. Dokumen ini adalah sumber saat menulis skema zod dan MSW handler.
 
 ## Ringkasan penting

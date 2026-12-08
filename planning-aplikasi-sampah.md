@@ -1,5 +1,7 @@
 # Planning Aplikasi Pemungutan Sampah (Sisi Petugas)
 
+> ⚠️ **STATUS (8 Desember 2026, WIB): Sebagian besar fitur di dokumen ini sudah diimplementasikan, lihat `erd-final.md` sebagai acuan utama.** Dokumen ini dipertahankan sebagai arsip perencanaan (DRAFT v7). Status per fitur kini ada di `README.md` §10: F1–F2, F4–F16 selesai; yang **belum** adalah F3 Lupa Password. Keputusan lama yang sudah digantikan kode: jadwal memakai `pickupDay`+`nextDueDate` (bukan sekadar interval), dan tagihan dihitung per karung — bukan default per rumah.
+
 > **Status: DRAFT v7** — admin diputuskan sebagai role di aplikasi yang sama; ERD difinalkan (lihat `erd-final.md` untuk kamus data lengkap).
 > **Tech stack dan eksekusi kode: ditunda.** Diagram netral (tanpa endpoint/framework).
 > ⚠️ = belum pasti / perlu dikonfirmasi. 💡 = usulan atau tafsiran saya, bukan keputusan.

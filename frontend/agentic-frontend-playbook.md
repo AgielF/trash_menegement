@@ -84,7 +84,7 @@ KEAMANAN (acuan: OWASP ASVS v5.0.0, OWASP Top 10:2025)
   tanpa izin, inline script/style yang melanggar CSP.
 - Dilarang menaruh rahasia di frontend. Hanya variabel VITE_ publik; divalidasi saat start.
 - Jangan log token, password, atau data pribadi. Jangan simpan password dalam bentuk apa pun.
-- Akses localStorage/sessionStorage hanya lewat satu modul penyimpanan terpusat.
+- Akses localStorage/sessionStorage hanya lewat satu modul penyimpanan terpusat. JWT tidak pernah disimpan di storage klien (cookie HttpOnly); hanya flag UI `isAuthenticated` yang boleh di localStorage.
 - Cek peran di UI hanya untuk pengalaman pengguna; otorisasi sebenarnya di backend.
 - Dependensi: pasang versi pasti (exact), lockfile wajib di-commit, hindari rilis yang
   masih baru (kurang dari 14 hari), jalankan audit, jangan menambah paket untuk hal sepele.
@@ -386,14 +386,12 @@ export class ApiError extends Error {
 }
 
 interface HttpHooks {
-  getToken: () => string | null
   onUnauthorized: () => void
   /** Request auth (login/register) tidak memicu onUnauthorized. */
   isAuthRequest: (url: string) => boolean
 }
 
 let hooks: HttpHooks = {
-  getToken: () => null,
   onUnauthorized: () => undefined,
   isAuthRequest: () => false,
 }
@@ -403,11 +401,23 @@ export function configureHttp(next: HttpHooks): void {
   hooks = next
 }
 
-export const http = axios.create({ baseURL: env.VITE_API_URL, timeout: 15_000 })
+// JWT hanya di cookie HttpOnly (access_token) milik backend — frontend tidak pernah
+// memegang token, jadi tidak ada header Authorization. Cookie dikirim via credentials.
+export const http = axios.create({
+  baseURL: env.VITE_API_URL,
+  timeout: 15_000,
+  withCredentials: true,
+})
 
-http.interceptors.request.use((config) => {
-  const token = hooks.getToken()
-  if (token) config.headers.set('Authorization', `Bearer ${token}`)
+const CSRF_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+let csrfToken: string | null = null // hanya di memori, bukan localStorage
+
+http.interceptors.request.use(async (config) => {
+  const method = config.method?.toUpperCase() ?? 'GET'
+  if (CSRF_METHODS.has(method)) {
+    csrfToken ??= (await http.get<{ csrfToken: string }>('/auth/csrf')).data.csrfToken
+    config.headers.set('X-CSRF-Token', csrfToken)
+  }
   return config
 })
 
@@ -493,13 +503,14 @@ Kelas Tailwind ditulis utuh di dalam literal agar terdeteksi saat build. Dua sta
 import Dexie, { type EntityTable } from 'dexie'
 
 export interface OutboxItem {
-  id: string // UUID dibuat di klien = kunci idempotensi
-  entity: string
-  op: 'create' | 'update' | 'void'
-  payload: unknown
+  clientRef: string // UUID klien; idempotensi permintaan yang bisa diulang
+  userId: string // isolasi antrean per pengguna (Dexie v3+)
+  method: 'POST' | 'PATCH'
+  url: string
+  type: 'metadata' | 'photo'
   createdAt: number
   attempts: number
-  status: 'pending' | 'sending' | 'failed' | 'conflict'
+  status: 'pending' | 'sending' | 'failed'
   lastError?: string
 }
 
@@ -509,15 +520,19 @@ export interface MetaItem {
 }
 
 class BersihkuDB extends Dexie {
-  outbox!: EntityTable<OutboxItem, 'id'>
+  outbox!: EntityTable<OutboxItem, 'clientRef'>
+  submissions!: EntityTable<SubmissionRow, 'id'> // foto lokal menunggu unggah (v2+)
   meta!: EntityTable<MetaItem, 'key'>
-  // Tabel domain (houses, pickupRecords, payments) mengikuti kontrak /sync/pull nyata.
-  // Indeks mengikuti pola kueri (mis. [collectorId+dueDate]) — lihat erd-final.md bagian 3.
+  // Tabel domain (houses, pickups, payments, sessions) mengikuti kontrak /sync/pull nyata.
+  // Indeks mengikuti pola kueri — lihat erd-final.md bagian 3.
 
   constructor() {
     super('bersihku')
-    this.version(1).stores({
-      outbox: 'id, status, createdAt',
+    // Aktual: v1..v4. v3 menambah indeks userId pada outbox; v4 pada submissions.
+    // Versi lama tidak boleh diedit — hanya tambah versi baru.
+    this.version(4).stores({
+      outbox: 'clientRef, status, createdAt, userId',
+      submissions: 'id, recordId, status, attemptNo, photoSha256, userId',
       meta: 'key',
     })
   }
@@ -526,7 +541,7 @@ class BersihkuDB extends Dexie {
 export const db = new BersihkuDB()
 ```
 
-Aturan: versi skema hanya **ditambah** (dengan `.upgrade()` bila perlu), tidak pernah mengedit versi lama. Logout menghapus tabel domain **hanya jika outbox kosong**; bila tidak, tampilkan peringatan. Konflik dari `/sync/push` ditandai `conflict` dan ditampilkan ke pengguna.
+Aturan: versi skema hanya **ditambah** (dengan `.upgrade()` bila perlu), tidak pernah mengedit versi lama. Logout menghapus tabel domain **hanya jika outbox kosong**; bila tidak, tampilkan peringatan. Error retryable (401/403/429/5xx) menahan item antrean; hanya 400/404 yang membuang item. Galat bisnis ditandai `failed` dan ditampilkan ke pengguna.
 
 ### 3.10 PWA (`vite-plugin-pwa`)
 
@@ -694,14 +709,14 @@ updates:
 
 ## 5. Keputusan yang Menunggu Persetujuan Anda
 
-| #   | Keputusan                                      | Rekomendasi saya                                                                                                                                                    | Catatan                                                                                                                                                                                                                                                                                                                                                                           |
-| --- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | **Tempat menyimpan token JWT**                 | Jangka panjang: access token berumur pendek di memori + refresh token di cookie `httpOnly`                                                                          | Butuh perubahan backend (saat ini dibekukan) dan membuat start offline lebih rumit. Panduan OWASP HTML5 Security Cheat Sheet menyarankan tidak menyimpan pengenal sesi di localStorage karena selalu bisa dibaca JavaScript. Opsi sementara: tetap di storage klien dengan CSP ketat, tanpa skrip pihak ketiga, masa berlaku pendek, dan dicatat sebagai **risiko yang diterima** |
-| D2  | **Struktur folder**                            | Feature-first (bagian 3.1)                                                                                                                                          | Menggantikan struktur datar dari handoff                                                                                                                                                                                                                                                                                                                                          |
-| D3  | **Dependensi baru**                            | zod, vitest + testing-library + jsdom, msw, playwright, `eslint-plugin-jsx-a11y`, `eslint-plugin-no-unsanitized`, husky + lint-staged + commitlint, vite-plugin-pwa | Setiap paket butuh persetujuan; versi exact. `eslint-plugin-boundaries` opsional                                                                                                                                                                                                                                                                                                  |
-| D4  | **Utilitas kelas Tailwind**                    | Mulai tanpa pustaka tambahan; pertimbangkan `clsx` (+ `tailwind-merge`) bila varian komponen mulai rumit                                                            | Hindari tambah paket sebelum perlu                                                                                                                                                                                                                                                                                                                                                |
-| D5  | **CSP**                                        | Report-Only dulu, lalu penegakan; Trusted Types diuji terpisah                                                                                                      | Sebagian pustaka bisa melanggar Trusted Types                                                                                                                                                                                                                                                                                                                                     |
-| D6  | **Server-state library** (mis. TanStack Query) | Tidak dipasang di awal                                                                                                                                              | Dexie sudah menjadi sumber data offline; tambah hanya bila ada kebutuhan nyata                                                                                                                                                                                                                                                                                                    |
+| #   | Keputusan                                      | Rekomendasi saya                                                                                                                                                    | Catatan                                                                                                                                                              |
+| --- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | **Tempat menyimpan token JWT**                 | ✅ **SELESAI (7 Des 2026):** JWT di cookie `httpOnly` `access_token` + CSRF `X-CSRF-Token` (§3.7)                                                                   | Keputusan ini sudah diterapkan end-to-end (backend `csrf.config.ts`, frontend `http.ts`); baris ini dipertahankan sebagai catatan historis, bukan keputusan terbuka. |
+| D2  | **Struktur folder**                            | Feature-first (bagian 3.1)                                                                                                                                          | Menggantikan struktur datar dari handoff                                                                                                                             |
+| D3  | **Dependensi baru**                            | zod, vitest + testing-library + jsdom, msw, playwright, `eslint-plugin-jsx-a11y`, `eslint-plugin-no-unsanitized`, husky + lint-staged + commitlint, vite-plugin-pwa | Setiap paket butuh persetujuan; versi exact. `eslint-plugin-boundaries` opsional                                                                                     |
+| D4  | **Utilitas kelas Tailwind**                    | Mulai tanpa pustaka tambahan; pertimbangkan `clsx` (+ `tailwind-merge`) bila varian komponen mulai rumit                                                            | Hindari tambah paket sebelum perlu                                                                                                                                   |
+| D5  | **CSP**                                        | Report-Only dulu, lalu penegakan; Trusted Types diuji terpisah                                                                                                      | Sebagian pustaka bisa melanggar Trusted Types                                                                                                                        |
+| D6  | **Server-state library** (mis. TanStack Query) | Tidak dipasang di awal                                                                                                                                              | Dexie sudah menjadi sumber data offline; tambah hanya bila ada kebutuhan nyata                                                                                       |
 
 ---
 

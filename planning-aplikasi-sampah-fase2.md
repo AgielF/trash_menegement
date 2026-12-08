@@ -1,5 +1,7 @@
 # Planning Aplikasi Pemungutan Sampah — Fase 2 (Admin dan Operasional)
 
+> ⚠️ **STATUS (8 Desember 2026, WIB): Sebagian besar fitur di dokumen ini sudah diimplementasikan, lihat `erd-final.md` sebagai acuan utama.** Blok A selesai: pengeluaran/setoran/laporan kas, wilayah & rute & multi-petugas, serta penundaan jadwal admin (F17–F32, `README.md` §10). Yang **belum** dikerjakan: Blok B — QRIS (F33–F34) dan Pengumuman WhatsApp (F35–F37). Diagram usulan di dokumen ini tidak lagi menjadi kontrak; kontrak aktual ada di controller + `erd-final.md` v2.1.
+
 > **Status: Iterasi 1 SELESAI (Fase 2 Aktif)** — melanjutkan `planning-aplikasi-sampah.md` (v7) dan `erd-final.md` (v2.0).
 > Skema database dan modul backend untuk Iterasi 1 Fase 2 (Expenses, ExpenseCategories, ExpenseItems, ExpenseReceipts, CashHandovers, Payment method/verification, serta penagihan tarif per karung) telah aktif di PostgreSQL & Prisma.
 > ⚠️ = belum pasti / perlu dikonfirmasi untuk iterasi berikutnya (Wilayah/Rute, Penundaan, WA). 💡 = usulan atau tafsiran saya, bukan keputusan.
