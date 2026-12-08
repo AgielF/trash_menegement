@@ -1,3 +1,9 @@
+> ⚠️ **PERHATIAN**: Dokumen ini berisi diagram historis. Untuk diagram terkini yang terpelihara, lihat:
+> - ERD: [erd-final.md](./erd-final.md)
+> - Arsitektur: [architecture.md](./architecture.md)
+> - Sequence Diagram: [sequence-diagrams.md](./sequence-diagrams.md)
+> - Class Diagram: [class-diagram.md](./class-diagram.md)
+
 # Planning Aplikasi Pemungutan Sampah — Fase 2 (Admin dan Operasional)
 
 > ⚠️ **STATUS (8 Desember 2026, WIB): Sebagian besar fitur di dokumen ini sudah diimplementasikan, lihat `erd-final.md` sebagai acuan utama.** Blok A selesai: pengeluaran/setoran/laporan kas, wilayah & rute & multi-petugas, serta penundaan jadwal admin (F17–F32, `README.md` §10). Yang **belum** dikerjakan: Blok B — QRIS (F33–F34) dan Pengumuman WhatsApp (F35–F37). Diagram usulan di dokumen ini tidak lagi menjadi kontrak; kontrak aktual ada di controller + `erd-final.md` v2.1.

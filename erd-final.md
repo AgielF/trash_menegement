@@ -1,5 +1,7 @@
 # ERD Final v2.1 — Aplikasi Pemungutan Sampah (Bersihku)
 
+> 📖 **DOKUMEN KANONIK** — File ini adalah sumber kebenaran tunggal untuk ERD (21 model, kamus data, rumus bisnis). Link ke file ini dari dokumen lain menggunakan path relatif.
+
 > **Status:** Sinkron dengan `backend/prisma/schema.prisma` per 8 Desember 2026 (WIB), diverifikasi ulang terhadap kode.  
 > **Cakupan:** Penagihan per karung, Pengeluaran & Rincian/Nota, Setoran Tunai, Transparansi Pengambilan (`PickupSubmission`), Wilayah & Multi-Petugas (`Area`, `AreaCollector`), serta Penundaan Jadwal (`ScheduleAdjustment`).  
 > **DBMS Target:** PostgreSQL 15 (diakses via Prisma ORM). Tipe ID menggunakan UUID (disimpan sebagai `text` / string).

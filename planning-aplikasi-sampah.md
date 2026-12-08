@@ -1,3 +1,9 @@
+> ⚠️ **PERHATIAN**: Dokumen ini berisi diagram historis. Untuk diagram terkini yang terpelihara, lihat:
+> - ERD: [erd-final.md](./erd-final.md)
+> - Arsitektur: [architecture.md](./architecture.md)
+> - Sequence Diagram: [sequence-diagrams.md](./sequence-diagrams.md)
+> - Class Diagram: [class-diagram.md](./class-diagram.md)
+
 # Planning Aplikasi Pemungutan Sampah (Sisi Petugas)
 
 > ⚠️ **STATUS (8 Desember 2026, WIB): Sebagian besar fitur di dokumen ini sudah diimplementasikan, lihat `erd-final.md` sebagai acuan utama.** Dokumen ini dipertahankan sebagai arsip perencanaan (DRAFT v7). Status per fitur kini ada di `README.md` §10: F1–F2, F4–F16 selesai; yang **belum** adalah F3 Lupa Password. Keputusan lama yang sudah digantikan kode: jadwal memakai `pickupDay`+`nextDueDate` (bukan sekadar interval), dan tagihan dihitung per karung — bukan default per rumah.

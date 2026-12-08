@@ -1,3 +1,9 @@
+> ⚠️ **PERHATIAN**: Dokumen ini berisi diagram historis. Untuk diagram terkini yang terpelihara, lihat:
+> - ERD: [erd-final.md](./erd-final.md)
+> - Arsitektur: [architecture.md](./architecture.md)
+> - Sequence Diagram: [sequence-diagrams.md](./sequence-diagrams.md)
+> - Class Diagram: [class-diagram.md](./class-diagram.md)
+
 # Spesifikasi Transparansi Pengambilan: Foto Bukti dan Validasi Admin
 
 > ✅ **SELESAI DIIMPLEMENTASIKAN (8 Desember 2026, WIB)** — fitur ini sudah live di kode per commit 6 Desember 2026 (`feat(pickup)`/`feat(backend)` validasi foto). Acuan kini: `erd-final.md` v2.1 (`PickupSubmission`), `architecture.md` §2.1–2.3.

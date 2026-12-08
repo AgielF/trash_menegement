@@ -1,3 +1,9 @@
+> ⚠️ **PERHATIAN**: Dokumen ini berisi diagram historis. Untuk diagram terkini yang terpelihara, lihat:
+> - ERD: [erd-final.md](./erd-final.md)
+> - Arsitektur: [architecture.md](./architecture.md)
+> - Sequence Diagram: [sequence-diagrams.md](./sequence-diagrams.md)
+> - Class Diagram: [class-diagram.md](./class-diagram.md)
+
 # Spesifikasi Peningkatan Modul Keuangan Admin (E1–E5 dan A1)
 
 > ✅ **SELESAI DIIMPLEMENTASIKAN (8 Desember 2026, WIB)** — E1–E5 dan A1 sudah ada di kode: `GET /expenses/suggestions`, rincian item opsional semua kategori, `purchasesByItem` + `itemizedAmount` di laporan kas, pemasukan per petugas menurut `receivedBy`, dan `VoidReasonDialog` (pengganti `window.prompt`). Acuan kini: `erd-final.md` v2.1 dan `README.md` §10.
